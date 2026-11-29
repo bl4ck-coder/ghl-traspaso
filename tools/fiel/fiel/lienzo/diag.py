@@ -51,12 +51,12 @@ def main():
         def log_message(self, *a, **k): pass
     class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
         daemon_threads = True; allow_reuse_address = True
-    srv = S(('127.0.0.1', 18916), functools.partial(Q, directory=str(SITIO)))
+    srv = S(('127.0.0.1', int(os.environ.get('DIAG_PUERTO', '18919'))), functools.partial(Q, directory=str(SITIO)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     with sync_playwright() as p:
         b = p.chromium.launch(channel='msedge')
         pg = b.new_page(viewport={'width': ancho, 'height': 950}, reduced_motion='reduce')
-        pg.goto(f'http://127.0.0.1:18916/{archivo}'); pg.wait_for_timeout(1500)
+        pg.goto(f'http://127.0.0.1:{os.environ.get("DIAG_PUERTO", "18919")}/{archivo}'); pg.wait_for_timeout(1500)
         F = pg.evaluate(JS, [textos, PROPS, 'body'])
         b.close()
     srv.shutdown()
