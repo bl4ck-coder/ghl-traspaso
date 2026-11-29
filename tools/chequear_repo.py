@@ -61,7 +61,7 @@ def chequear_secretos(raiz, lista, ids_reales):
                 for m in p.finditer(ln):
                     hall.append(f'{rel}:{i}: {n}: {m.group(0)[:6]}…')
             for x in ids_reales:
-                if x in ln:
+                if x in ln or re.search(r'(?<![A-Za-z0-9])' + re.escape(x[:8]) + r'(?![A-Za-z0-9])', ln):   # también abreviado
                     hall.append(f'{rel}:{i}: id-real: {x[:4]}…')
     return hall
 
