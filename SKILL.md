@@ -133,3 +133,5 @@ Third-party GHL tools (repos, MCP servers, extensions, skills) were surveyed aga
 - A map or illustration that the animation layer lights up ships as a native Image (an SVG file in `<img>`): it must look complete with the layer off, keep the `viewBox` proportion of its reserved box, and carry any label as paths, since an `<img>` SVG loads no page fonts. Coverage maps use real geography: the `taller-forja` skill (its `mapas-reales` reference).
 
 Parallel batch coordination (groups, shared channel files, coordinator, verifier): `references/parallel-migration.md`. The deterministic FIEL compiler (source CSS ported whole, editor-canvas CSS, round rules and traps for patching it safely): `references/compilador-fiel.md`. Facts with their sources, the animation-layer contract and open questions: `references/builder-facts.md`. Internal-API pipeline and its pitfalls: `references/internal-api.md`. Request logging for the import test: `templates/vercel-middleware-log.js` and `scripts/vigilar_pedidos.py`.
+
+Lessons proven in the current round that are not yet folded into the files above: `references/recent-lessons.md`.
