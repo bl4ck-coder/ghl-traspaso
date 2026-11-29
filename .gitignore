@@ -9,3 +9,22 @@ accounts/
 __pycache__/
 *.png
 *.antes
+
+# ruta FIEL: datos del caso (nunca al repo)
+tools/fiel/paginas.json
+tools/fiel/fuentes.json
+tools/fiel/activos.json
+tools/fiel/comun/plantillas.json
+tools/fiel/comun/_*
+tools/fiel/fiel/compilar/moldes.json
+tools/fiel/fiel/compilar/salida/
+tools/fiel/fiel/compilar/respaldos/
+tools/fiel/fiel/runtime/runtime-*.json
+tools/fiel/fiel/runtime/fase-*.json
+tools/fiel/fiel/activos/*.json
+tools/fiel/fiel/lienzo/estados/
+tools/fiel/fiel/movimiento/muestras/
+tools/fiel/fiel/coordinacion/roles.json
+tools/fiel/fiel/coordinacion/_offsets.json
+tools/fiel/fiel/locks/*.lock
+*.pyc

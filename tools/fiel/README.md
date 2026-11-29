@@ -1,0 +1,69 @@
+# tools/fiel · ruta FIEL (página idéntica a la fuente en GHL, preview y editor)
+
+Herramientas de la ruta FIEL de la skill (`references/compilador-fiel.md`, `references/parallel-migration.md`). Convierten una página fuente HTML/CSS/JS en un borrador **nativo** de GHL (secciones, filas, columnas, titulares y textos editables), portando el CSS, los scripts y las animaciones de la fuente tal cual, y miden el resultado contra la fuente.
+
+> Usan la API interna del editor y un navegador automatizado: **van contra los términos de GHL** (ver el README de la raíz). Solo con el OK explícito del dueño de la cuenta. Nunca publican.
+
+## Forma de la carpeta
+`tools/fiel/` es una **raíz de trabajo**: todos los comandos se corren desde acá (`cd tools/fiel`), igual que en el caso original. Las rutas internas (`fiel/compilar/…`, `comun/…`) son relativas a esta carpeta.
+
+| carpeta | qué hace | dueño en el lote |
+|---|---|---|
+| `fiel/compilar/` | `compilar.py` (fuente → pageData + CSS de preview), `compilar_r3.py` (envoltorio con los arreglos de rondas 3–4 por bandera), `lienzo.py` + `atomos.py` (CSS del lienzo del editor), `pasar.sh` (ciclo seguro de una página), `repaso.sh`, `orq.sh`/`orq_medir.sh` (probar en la página de prueba), `idioma.cjs` (idioma de la página por el panel SEO), `isla_ok.py`, sondas (`sonda.py`, `reglas.py`, `pseudo.py`, `corte.py`, `hijos.py`, `lineas.py`, `envoltorios.py`, `inv_atomos.py`, `ver.py`) | COMPILADOR |
+| `fiel/runtime/` | `isla.js` (runtime de movimiento que corre los scripts de la fuente dentro de GHL), `armar.py` (arma `runtime-<pagina>.json` por página), `insertar.py` (lo mete en el pageData) | MOVIMIENTO |
+| `fiel/verificar/` | `fiel.py` (puertas P1–P5 y P8 contra la preview), `fiel_editor.cjs` + `fiel_editor_juicio.py` (P6/P7 en el editor real) | VERIFICADOR |
+| `fiel/movimiento/` | `muestrear.py` (P4: misma secuencia de scroll/hover/teclado en fuente y preview), `inventario.py` (efectos de la fuente), `nativo4.sh` + `guardar_orq.sh` (runtime probado en compilado nativo, en la página de prueba) | MOVIMIENTO |
+| `fiel/lienzo/` | `ciclo.sh` (compilar con lienzo → guardar en prueba → medir el lienzo → juicio P6a), `editor.cjs`, `medir.js`, `estados.py`, `diag.py`, `quien.js`, `no_preview.py`, `sonda-tiptap.js`, `compilar_a.py` | LIENZO |
+| `fiel/activos/` | `inventario.py`, `cruce.py`, `manifiesto.py`, `fuentes.py`: inventario de imágenes/fuentes/videos y mapa a la biblioteca de medios (`references/activos-ghl.md`) | ACTIVOS |
+| `fiel/coordinacion/` | `ciclo.py`: junta lo nuevo de los archivos compartidos y de los logs de cada rol (solo lectura) | COORDINADOR |
+| `comun/` | `api.cjs` (leer/guardar el pageData de un borrador por la API interna; se niega si hay un editor abierto o si la página está protegida), `cdp.cjs`, `bloques.py`, `arreglar.py`, `caso.py`/`caso.cjs` (datos del caso) | todos |
+
+## Datos del caso (no van al repo)
+Nada del cliente está en el código. Se pone en la raíz de trabajo (todo en `.gitignore`):
+
+| archivo | qué es | de dónde sale |
+|---|---|---|
+| `paginas.json` | ids de la subcuenta, del sitio, de las páginas y de la página de prueba; dominio; formularios | copiá `paginas.ejemplo.json` y completalo con el inventario de la subcuenta |
+| `fuentes.json` | `[{file, slug}]`: archivo fuente → slug en GHL (para traducir enlaces internos) | lo armás al planear el sitio |
+| `activos.json`, `fiel/activos/MANIFIESTO.json` | ruta local de cada activo → URL en la biblioteca de medios de GHL | `fiel/activos/` (`references/activos-ghl.md`) |
+| `comun/plantillas.json`, `fiel/compilar/moldes.json` | elementos reales de GHL tomados de un borrador propio (moldes de sección/fila/columna/texto) | leer un borrador con `node comun/api.cjs leer <pageId>` y extraer los elementos |
+| `fiel/runtime/runtime-<pagina>.json` | runtime armado por página | `python fiel/runtime/armar.py todas` |
+
+Variables de entorno (todas con valor por defecto, ver `comun/caso.py`):
+
+| variable | por defecto | para qué |
+|---|---|---|
+| `FIEL_SITIO` | carpeta padre de `tools/fiel` | carpeta del sitio fuente (se sirve con `http.server` para medir) |
+| `FIEL_PAGINAS` | `tools/fiel/paginas.json` | otro json de caso |
+| `FIEL_SCRATCH` | `<tmp>/fiel` | temporales y logs (`comp/`, `mov/`, `lienzo/`) |
+| `FIEL_ORQ`, `FIEL_ORQ_LIENZO` | `orq`, `orq_lienzo` del json | página de prueba donde se guarda sin tocar las reales |
+| `GHL_APP`, `GHL_LOCATION_ID`, `GHL_SITE_ID` | `app`, `location_id`, `site_id` del json | dominio de la app (marca blanca), subcuenta y sitio |
+| `CDP_URL` | `http://127.0.0.1:9333` | Chromium con la sesión de GHL |
+| `TAB_NAME` | uno por rol | nombre de la pestaña propia de cada rol |
+| `FV_PUERTO` | 18912 | puerto del servidor local del verificador (uno distinto por rol) |
+
+## Flujo (una página)
+Requisitos: Python 3.11+, `uv`, Node 22+ (usa `fetch` y `WebSocket` nativos), Chromium con la sesión de GHL en `CDP_URL`.
+
+1. **Compilar** (no toca GHL):
+   `PYTHONUTF8=1 uv run -q --with tinycss2 --with beautifulsoup4 python fiel/compilar/compilar.py <pagina> --base <snapshot.json> [--salida DIR] [--sin-runtime]`
+   → `<pagina>.json` (para guardar), `.css`, `.informe.json`. Dos corridas dan el mismo JSON byte a byte.
+2. **Guardar por API, con todo el ciclo seguro**: `bash fiel/compilar/pasar.sh <pagina>` (lock `fiel/locks/<pageId>.lock` → leer el borrador fresco → respaldo → compilar ×2 e idempotencia → guardar → releer con espera y comparar → soltar el lock). Códigos: 2 lock ajeno, 3 no pudo leer, 4 error del compilador, 5 no idempotente, 6 guardado ≠ 201, 7 relectura distinta. Por defecto usa `compilar_r3.py` (`COMP=` para otro).
+   Para probar un cambio sin tocar las páginas reales: `bash fiel/compilar/orq.sh <pagina> [compilador]` guarda en la página de prueba.
+3. **Isla / runtime de movimiento**: `python fiel/runtime/armar.py <pagina>|todas` arma `runtime-<pagina>.json`; el compilador lo inserta solo en el paso 1. Después de guardar: `python fiel/compilar/isla_ok.py todas` confirma que la isla guardada es byte a byte la del archivo.
+4. **Verificar P1–P5 y P8 en la preview** (solo lectura):
+   `uv run -q --with playwright --with pillow --with numpy python fiel/verificar/fiel.py <pagina|todas> [--anchos 1920,768,390] [--salida DIR] [--ghl <pageId de prueba>]`
+   P1 píxel por bloque · P2 cajas y líneas de texto · P3 contraste en píxeles · P4 movimiento (lo da `fiel/movimiento/muestrear.py`) · P5 interacción (anclas, enlaces, menú, acordeones) · P8 higiene (consola, hosts viejos, SEO, H1/H2). Antes de creerle, probalo contra verdad conocida: `fiel.py <pagina> --contra fuente` tiene que pasar y `--mutar corrido,fondo,anim,enlace,texto,contraste,higiene` tiene que fallar en cada mutación.
+5. **Lienzo del editor, P6/P7**: `bash fiel/lienzo/ciclo.sh <pagina> <etiqueta> [--p7] [--fresco]` (compila con el CSS del lienzo, guarda en la página de prueba del lienzo, mide desktop/tablet/mobile en el editor real y corre el juicio P6a; `--p7` guarda desde el editor sin cambios y compara el pageData). En un borrador real: `node fiel/verificar/fiel_editor.cjs <pagina> <salida>` + `fiel_editor_juicio.py`. `python fiel/lienzo/no_preview.py <salida.css>` prueba que el CSS del lienzo no toca la preview.
+
+Una página es «fiel» solo cuando pasan P1–P8 en los tres anchos, en el borrador real, medido por alguien que no la construyó (`references/parallel-migration.md`, «Acceptance gates»).
+
+## Qué cambiar para otro sitio
+- `paginas.json`, `fuentes.json`, activos y moldes (tabla de arriba). Con eso compilar, guardar, verificar y lienzo funcionan igual.
+- `fiel/movimiento/muestrear.py` e `inventario.py` muestrean las **familias de efectos del caso ADICIO** (`.revela`, `--hilo`, `[data-cuenta]`, capas de `detalles.js`…). Para otro sitio armá el inventario de efectos de esa fuente y agregá sus familias; el método (misma secuencia en fuente y preview, estados intermedios y finales, mutación por familia para probar el muestreador) no cambia.
+- `compilar.py` traduce `a[data-pago][href="#"]` con la variable JS `var_pago` del json (en ADICIO era `ADICIO_PAGO`) y los formularios conectados por el comentario `<!-- GHL: formulario <formId> -->` de la fuente.
+- `idioma.cjs` pone `es-ar` / «Argentina» por defecto: `node fiel/compilar/idioma.cjs <pagina> <código> <etiqueta>`.
+- `fiel/coordinacion/ciclo.py` lee los roles de `fiel/coordinacion/roles.json` (`{"<id de delegación>": "ROL"}`) y los logs de `HERMES_DELEG_LIVE`.
+
+## Procedencia
+Copia limpia de las herramientas del caso ADICIO (rondas 1–5, noviembre 2026). Se cambiaron solo rutas, puertos e ids por `comun/caso.py`/`caso.cjs`; la compilación y el runtime dan el mismo resultado byte a byte que los originales (comprobado con `compilar.py`, `compilar_r3.py` y `armar.py` sobre dos páginas del caso).

@@ -1,0 +1,17 @@
+{
+  "_nota": "Copiá este archivo como paginas.json (está en .gitignore) y poné los ids de TU subcuenta. Nunca lo subas.",
+  "app": "https://app.gohighlevel.com",
+  "location_id": "LOCATION_ID",
+  "site_id": "SITE_ID",
+  "dominio": "cliente.com",
+  "var_pago": "PAGO_URL",
+  "orq": "PAGE_ID_PRUEBA",
+  "orq_lienzo": "PAGE_ID_PRUEBA_LIENZO",
+  "protegidas": ["PAGE_ID_PUBLICADA"],
+  "forms": {"FORM_ID_CONTACTO": "Formulario de contacto base"},
+  "paginas": {
+    "home": {"archivo": "index.html", "pageId": "PAGE_ID_HOME"},
+    "servicio": {"archivo": "paginas/servicio/index.html", "pageId": "PAGE_ID_SERVICIO"},
+    "gracias": {"archivo": "paginas/gracias/index.html", "pageId": "PAGE_ID_GRACIAS"}
+  }
+}
