@@ -945,11 +945,20 @@ def estado_escritura(nombre, pid):
     return (rs[-1].stat().st_mtime if rs else 0.0), dueno
 
 
+def listos(nombre, texto=None):
+    """(cantidad, etiqueta del último) de «listo para verificar» de la página en ESTADO.md. K32 (ronda 5): acepta líneas
+    «hh:mm · …», «dd/mm hh:mm · …» y sin hora (« · compilador · listo …»). La validez K15 se decide por CANTIDAD
+    (si aparece un «listo» nuevo durante la corrida, es inválida), no por comparar horas."""
+    t = texto if texto is not None else (P / 'ESTADO.md').read_text(encoding='utf-8', errors='replace')
+    hs = re.findall(r'^[ \t]*(?:(\d\d/\d\d) )?(?:(\d\d:\d\d) )?· compilador · listo para verificar · ' + re.escape(nombre) + r' ·', t, re.M)
+    if not hs: return 0, None
+    f, h = hs[-1]
+    return len(hs), (f + ' ' if f else '') + (h or 'sin hora')
+
+
 def ultimo_listo(nombre):
-    """hora (hh:mm) del último «listo para verificar» de la página en ESTADO.md."""
-    t = (P / 'ESTADO.md').read_text(encoding='utf-8', errors='replace')
-    hs = re.findall(r'^(\d\d:\d\d) · compilador · listo para verificar · ' + re.escape(nombre) + r' ·', t, re.M)
-    return hs[-1] if hs else None
+    """etiqueta del último «listo para verificar» de la página en ESTADO.md (ver listos)."""
+    return listos(nombre)[1]
 
 
 # ---------------------------------------------------------------- orquestación
@@ -969,6 +978,7 @@ def verificar_pagina(navegador, nombre, anchos, salida, contra_fuente=False, mut
     res['muestreador_sha'] = res['muestreador_sha_inicio'] = sha_corto(MUESTREADOR)   # K24: con qué vara de P4 se midió
     w0 = estado_escritura(nombre, pid) if not (contra_fuente or orq) else None
     res['listo_estado'] = None if (contra_fuente or orq) else ultimo_listo(nombre)
+    n_listos0 = listos(nombre)[0]
     for ancho in anchos:
         A, ia, sa = medir_lado(navegador, url_a, ancho)
         B, ib, sb = medir_lado(navegador, url_b, ancho, mutar=mutar)
@@ -1017,8 +1027,8 @@ def verificar_pagina(navegador, nombre, anchos, salida, contra_fuente=False, mut
         motivo = []
         if w0[1] and w0[1] != 'verificador': motivo.append(f'lock de {w0[1]} al empezar')
         if w1[1] and w1[1] != 'verificador': motivo.append(f'lock de {w1[1]} al terminar')
-        l1 = ultimo_listo(nombre)
-        if l1 and l1.replace(':', '') > sello[9:13]: motivo.append(f'el COMPILADOR marcó «listo para verificar» a las {l1}, después del inicio de la corrida')
+        n1, l1 = listos(nombre)
+        if n1 > n_listos0: motivo.append(f'el COMPILADOR marcó «listo para verificar» ({l1}) después del inicio de la corrida')
         if w1[0] > w0[0]: motivo.append('el COMPILADOR guardó la página durante la corrida (respaldo nuevo ' + dt.datetime.fromtimestamp(w1[0]).strftime('%H:%M:%S') + ')')
         res['valida'] = not motivo
         res['invalida_por'] = motivo

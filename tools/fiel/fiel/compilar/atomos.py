@@ -28,13 +28,12 @@ from urllib.parse import quote
 import tinycss2
 from bs4 import NavigableString, Tag, Comment
 
-VERSION = 'A5'
+VERSION = 'A7'
 PFX = '#previewer'
 
 DROP = {'img', 'svg', 'input', 'select', 'textarea', 'picture', 'video', 'canvas', 'iframe', 'script', 'style',
         'template', 'audio', 'object', 'source', 'noscript', 'hr'}
 BLOCKS = {'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'pre'}
-MARKS = {'a': 'a', 'strong': 'strong', 'b': 'strong', 'em': 'em', 'i': 'em', 'u': 'u', 's': 's', 'code': 'code'}
 # etiquetas que ProseMirror trata como bloque (prosemirror-model blockTags) aunque no estén en el esquema
 BLOCK_TAGS = {'address', 'article', 'aside', 'blockquote', 'canvas', 'dd', 'div', 'dl', 'fieldset', 'figcaption',
               'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'li', 'noscript',
@@ -65,12 +64,40 @@ def _K():
 
 
 # ============================================================== 1. simulación de TipTap
+# A6 (ronda 5): modelo de MARCAS de ProseMirror medido en el editor real (fiel/lienzo/sonda-esquema.js, sonda-parse.js):
+#   · marcas = link(a[href]) · highlight(mark) · bold(strong,b) · code · italic(em,i) · strike(s,del,strike) ·
+#     textStyle(CUALQUIER span con atributo style; attrs color/fontFamily) · underline(u) · superscript · subscript;
+#     se ordenan por ese rango y marcas iguales (tipo+attrs) de textos vecinos se FUNDEN en un solo elemento;
+#   · el texto de un <svg> NO se pierde: queda como texto en línea (el <title> sí se ignora);
+#   · todo lo demás en línea (small, label, span sin style…) es transparente: su texto se pega al de al lado.
+# PIEZAS (D13 sin partir átomos): un elemento en línea con texto propio que comparte párrafo con otro texto (small de
+# .cta, span.pasos-actual, span «!») lleva en el HTML guardado `style="text-decoration:underline transparent"` (o
+# `line-through transparent` si el texto anterior ya usa la primera: dos marcas iguales vecinas se funden). En la
+# preview es un no-op (raya transparente, mismo nodo, misma caja: P2 mide el mismo elemento); en el lienzo TipTap lo
+# conserva como <u>/<s> (marca underline/strike por estilo) → cada pieza es un texto propio editable.
+MARK_TAG = {'a': 'link', 'mark': 'highlight', 'strong': 'bold', 'b': 'bold', 'code': 'code', 'em': 'italic',
+            'i': 'italic', 's': 'strike', 'del': 'strike', 'strike': 'strike', 'u': 'underline', 'sup': 'superscript',
+            'sub': 'subscript'}
+MARK_OUT = {'link': 'a', 'highlight': 'mark', 'bold': 'strong', 'code': 'code', 'italic': 'em', 'strike': 's',
+            'textStyle': 'span', 'underline': 'u', 'superscript': 'sup', 'subscript': 'sub'}
+RANGO = {k: i for i, k in enumerate(['link', 'highlight', 'bold', 'code', 'italic', 'strike', 'textStyle', 'underline',
+                                     'superscript', 'subscript'])}
+MARKS = set(MARK_TAG)          # compat: etiquetas fuente que son marca
+IGNORA = {'script', 'style', 'template', 'title', 'noscript', 'head', 'object'}
+PIEZA_TAGS = {'span', 'small', 'label', 'time', 'abbr', 'q', 'cite', 'var', 'dfn', 'kbd', 'samp', 'data', 'bdi', 'bdo',
+              'button', 'ins', 'big', 'font', 'tt', 'td', 'th'}   # td/th: TipTap no tiene tabla (todo un párrafo)
+VAR_STYLE = {'a': 'text-decoration:underline transparent', 'b': 'text-decoration:line-through transparent'}
+VAR_KEY = {'a': 'underline', 'b': 'strike'}
+
+
 class O:
     """Nodo del lienzo: tag de salida, nodo fuente (o None si es sintético) e hijos (O o str)."""
-    __slots__ = ('tag', 'src', 'kids', 'syn', 'neutro')
+    __slots__ = ('tag', 'src', 'kids', 'syn', 'neutro', 'oculto', 'ff', 'caja', 'hl')
 
     def __init__(self, tag, src=None, syn=False):
         self.tag, self.src, self.kids, self.syn, self.neutro = tag, src, [], syn, False
+        self.oculto = self.ff = self.hl = False
+        self.caja = None
 
 
 def _txt(n):
@@ -83,33 +110,281 @@ def _txt_todo(e, ocultos=frozenset()):
 
 
 def _tiene_texto(e):
+    """Texto VISIBLE (el del svg no cuenta): decide qué cajas se perdieron."""
     if _txt(e): return bool(e.strip())
     if not isinstance(e, Tag) or e.name in DROP: return False
     return any(_tiene_texto(c) for c in e.children)
+
+
+def _tt(e):
+    """Texto que TipTap conserva (incluye el texto de un svg; no script/style/title)."""
+    if _txt(e): return bool(e.strip())
+    if not isinstance(e, Tag) or e.name in IGNORA or (e.name in DROP and e.name != 'svg'): return False
+    return any(_tt(c) for c in e.children)
+
+
+def _solo_svg(e):
+    """¿todo el texto TipTap de e sale de un svg? (párrafo que en la fuente no se mide como texto)"""
+    return _tt(e) and not _tiene_texto(e)
 
 
 def _bloqueante(e):
     """¿e (en contexto de bloque) produce algún bloque propio? (entonces su padre bloque queda transparente)"""
     if not isinstance(e, Tag) or e.name in DROP: return False
     if e.name in BLOCKS or e.name in BLOCK_TAGS:
-        return _tiene_texto(e) or e.name in ('ul', 'ol')
+        return _tt(e) or e.name in ('ul', 'ol')
     return any(_bloqueante(c) for c in e.children if isinstance(c, Tag))
 
 
-def _inline(nodos, out):
-    """Contenido en línea → lista de O/str en `out`."""
+def _es_bloque(t):
+    return t.name in BLOCKS or t.name in BLOCK_TAGS
+
+
+def _key_style(st):
+    d = dict((k.strip().lower(), v.strip()) for k, _, v in (x.partition(':') for x in (st or '').split(';')) if k.strip())
+    return (d.get('color') or None, d.get('font-family') or None)
+
+
+def _flujo(B, fuera=None):
+    """Texto TipTap del flujo en línea de B (sin los bloques anidados ni el subárbol `fuera`)."""
+    s = []
+    def rec(n):
+        for c in n.children:
+            if _txt(c): s.append(str(c)); continue
+            if not isinstance(c, Tag) or c is fuera or c.name in IGNORA or (c.name in DROP and c.name != 'svg'): continue
+            if _es_bloque(c) or c.name == 'li': continue
+            rec(c)
+    rec(B)
+    return re.sub(r'\s+', '', ''.join(s))
+
+
+def es_pieza(t):
+    """Elemento en línea sin marca propia en TipTap, con texto directo, solo contenido en línea."""
+    if not isinstance(t, Tag) or t.name not in PIEZA_TAGS: return False
+    if t.name == 'span' and t.has_attr('style'): return False          # ya es textStyle
+    if not any(_txt(c) and c.strip() for c in t.children): return False
+    if any(_bloqueante(c) for c in t.children if isinstance(c, Tag)): return False
+    # hijos sin texto (ícono, svg) dejarían de ser cajas aparte si TipTap… no: el estilo va en t mismo, pero su caja
+    # emulada (::before) no convive con una marca; solo piezas de texto puro o con marcas
+    if re.search(r'text-decoration', t.get('style') or ''): return False
+    if any(isinstance(p, Tag) and p.name in DROP for p in t.parents): return False
+    return True
+
+
+def variantes(root):
+    """{id(tag): 'a'|'b'} de las piezas que hay que envolver bajo root (mismo resultado sobre la fuente y su copia)."""
+    res, last = {}, [None]
+    def bloque_de(t):
+        for p in t.parents:
+            if p is root.parent or p is None: break
+            if _es_bloque(p) or p.name == 'li': return p
+            if p is root: return root
+        return root
+    def rec(n, cur):
+        for c in n.children:
+            if _txt(c):
+                if c.strip(): last[0] = cur
+                continue
+            if not isinstance(c, Tag) or c.name in IGNORA or (c.name in DROP and c.name != 'svg'): continue
+            if es_pieza(c):
+                B = bloque_de(c)
+                if _flujo(B, fuera=c):                        # comparte su párrafo con otro texto → pieza
+                    v = 'b' if last[0] == VAR_KEY['a'] else 'a'
+                    res[id(c)] = v; rec(c, VAR_KEY[v]); continue
+            if c.name == 'span' and c.has_attr('style'):
+                rec(c, _key_style(c['style'])); continue
+            if _es_bloque(c) or c.name == 'li':
+                last[0] = None; rec(c, None); last[0] = None; continue
+            rec(c, cur)
+    rec(root, None)
+    return res
+
+
+def envolver(root, src=None):
+    """Marca (en el lugar) cada pieza de root con su estilo no-op (raya transparente) y pasa cada envoltorio a <mark>.
+    root puede ser una copia de `src` (nodo de la fuente, misma forma): las decisiones se toman sobre src (BLOQ usa
+    ids de la fuente) y se aplican a la copia por posición. Devuelve cuántos nodos tocó."""
+    ts = [root] + root.find_all(True)
+    fs = ([src] + src.find_all(True)) if src is not None else None
+    if fs is None or len(fs) != len(ts) or any(a.name != b.name for a, b in zip(fs, ts)):
+        fs = ts
+    vs0 = variantes(fs[0]); ws0 = envoltorios(fs[0]); bq0 = bloques_env(fs[0])
+    vs = {id(t): vs0[id(f)] for f, t in zip(fs, ts) if id(f) in vs0}
+    ws = {id(t): ws0[id(f)] for f, t in zip(fs, ts) if id(f) in ws0}
+    bq = {id(t) for f, t in zip(fs, ts) if id(f) in bq0}
+    n = 0
+    for t in ts:
+        v = vs.get(id(t))
+        if v:
+            st = (t.get('style') or '').strip().rstrip(';')
+            t['style'] = (st + ';' if st else '') + VAR_STYLE[v]; n += 1
+        if id(t) in ws:
+            t.name = 'mark'; t['class'] = list(t.get('class') or []) + ['fz-mk']; n += 1
+            if ws[id(t)] == 'b': t['data-color'] = 'transparent'
+        if id(t) in bq:
+            t.name = 'blockquote'; t['class'] = list(t.get('class') or []) + ['fz-bq']; n += 1
+    return n
+
+
+_VARS = {}      # id(tag fuente) → variante, del átomo que se está simulando
+_ENV = {}      # id(tag fuente) -> 'a'|'b' de los envoltorios que viajan como <mark> ('b' = data-color transparent)
+_BQ = set()    # id(tag fuente) de los envoltorios de bloque que viajan como <blockquote>
+BLOQ = set()    # id(tag fuente) que una regla nombra por etiqueta: no se cambia de etiqueta
+
+
+def preparar_selectores(hojas, sopa):
+    """Nodos de la fuente que alguna regla nombra por su ETIQUETA (span.x, .cta span b, small…): ese nodo NO puede
+    cambiar de etiqueta (la regla dejaría de pegarle en la preview). Por cada selector y cada compuesto con tipo de
+    PIEZA_TAGS, el prefijo del selector hasta ese compuesto se evalúa sobre la fuente (soupsieve)."""
+    BLOQ.clear()
+    for _k, _f, txt in hojas:
+        for r in tinycss2.parse_stylesheet(txt, skip_comments=True, skip_whitespace=True):
+            pres = []
+            def junta(rr):
+                for x in rr:
+                    if x.type == 'qualified-rule': pres.append(tinycss2.serialize(x.prelude))
+                    elif x.type == 'at-rule' and x.content is not None and x.lower_at_keyword in ('media', 'supports', 'layer', 'container'):
+                        junta(tinycss2.parse_rule_list(x.content, skip_comments=True, skip_whitespace=True))
+            junta([r])
+            for pre in pres:
+                for sel in _split_top(pre):
+                    sel = re.sub(r'::?[\w-]+(\([^)]*\))?', lambda m: m.group(0) if m.group(0).startswith((':not', ':is', ':where', ':has', ':nth')) else '', sel)
+                    partes = re.split(r'(\s*[>+~]\s*|\s+)', sel.strip())
+                    for k in range(0, len(partes), 2):
+                        m = re.match(r'^([a-zA-Z][\w-]*)', partes[k] or '')
+                        if not m or m.group(1).lower() not in (PIEZA_TAGS | BQ_TAGS): continue
+                        pref = ''.join(partes[:k + 1]).strip()
+                        try:
+                            for h in sopa.select(pref): BLOQ.add(id(h))
+                        except Exception:
+                            pass
+
+
+def envoltorios(root):
+    """Contenedores en línea sin texto propio con ≥2 hijos de texto (span.cta-texto: b + small; span.dato): TipTap los
+    borra y su caja (grilla b/small) se pierde. Viajan como <mark class="… fz-mk"> (TipTap conserva la marca highlight,
+    de rango bajo: queda POR FUERA de bold/underline, así envuelve a sus piezas)."""
+    res = {}
+    for t in root.find_all(True):
+        if t.name not in PIEZA_TAGS or t.name in ('td', 'th'): continue
+        if any(_txt(c) and c.strip() for c in t.children): continue
+        if any(isinstance(p, Tag) and (p.name in DROP or id(p) in res) for p in t.parents): continue
+        if t.find('a') is not None or t.find('mark') is not None: continue
+        if sum(1 for c in t.children if isinstance(c, Tag) and _tt(c)) < 2: continue
+        if any(_bloqueante(c) for c in t.children if isinstance(c, Tag)): continue
+        if id(t) in BLOQ: continue
+        prev = t.find_previous_sibling(lambda x: isinstance(x, Tag) and _tt(x))
+        # dos marcas vecinas iguales se fundirían: la segunda lleva data-color (attrs distintas)
+        res[id(t)] = 'b' if (prev is not None and res.get(id(prev)) == 'a') else 'a'
+    return res
+
+
+BQ_TAGS = {'div', 'section', 'article', 'aside', 'header', 'footer', 'nav', 'figure', 'figcaption', 'main', 'address',
+           'hgroup', 'fieldset', 'form'}
+
+
+def bloques_env(root):
+    """Contenedores de BLOQUE sin texto propio con >=2 hijos que dan bloque (div.g-kpis con 4 tarjetas, div.g-col):
+    TipTap los vuelve transparentes y su caja (grilla, columna, fondo) se pierde. Viajan como
+    <blockquote class="... fz-bq">: TipTap conserva blockquote (nodo de bloque con block+ adentro, anidable)."""
+    res = set()
+    for t in root.find_all(True):
+        if t.name not in BQ_TAGS: continue
+        if any(_txt(c) and c.strip() for c in t.children): continue
+        if any(isinstance(p, Tag) and p.name in DROP for p in t.parents): continue
+        if sum(1 for c in t.children if isinstance(c, Tag) and _bloqueante(c)) < 2: continue
+        if any(isinstance(c, Tag) and c.name in ('ul', 'ol') for c in t.children): continue
+        if id(t) in BLOQ: continue
+        res.add(id(t))
+    return res
+
+
+def _runs(nodos, marks, out):
+    """Contenido en línea → lista de (texto|'BR', marcas[(nombre, key, src)], es_svg)."""
     for n in nodos:
         if _txt(n):
-            out.append(str(n)); continue
-        if not isinstance(n, Tag) or n.name in DROP: continue
+            out.append((str(n), marks, False)); continue
+        if not isinstance(n, Tag) or n.name in IGNORA: continue
+        if n.name == 'svg':
+            for s in n.find_all(string=True):
+                if _txt(s) and not any(isinstance(p, Tag) and p.name in IGNORA for p in s.parents):
+                    out.append((str(s), marks, True))
+            continue
+        if n.name in DROP: continue
         if n.name == 'br':
-            out.append(O('br', n)); continue
-        if n.name in MARKS:
-            if not _tiene_texto(n): continue          # marca sin texto: TipTap la borra entera
-            o = O(MARKS[n.name], n); _inline(n.children, o.kids); out.append(o); continue
-        if n.name == 'span' and re.search(r'(^|;)\s*(color|font-family|font-size)\s*:', n.get('style') or ''):
-            o = O('span', n); _inline(n.children, o.kids); out.append(o); continue
-        _inline(n.children, out)                      # desconocido en línea: transparente
+            out.append(('BR', marks, False, n)); continue
+        m = None
+        if n.name in MARK_TAG and not (n.name == 'a' and not n.get('href')):
+            nm = MARK_TAG[n.name]
+            key = (n.get('href'), n.get('target')) if nm == 'link' else None
+            m = (nm, key, n)
+        elif id(n) in _VARS:
+            m = (VAR_KEY[_VARS[id(n)]], None, n)
+        elif id(n) in _ENV:
+            m = ('highlight', _ENV[id(n)], n)
+        elif n.name == 'span' and n.has_attr('style'):
+            m = ('textStyle', _key_style(n['style']), n)
+        if m is None:
+            _runs(n.children, marks, out); continue
+        ms = [m]
+        if id(n) in _VARS and n.name == 'span':
+            ms.append(('textStyle', (None, None), n))                # span con style: además es textStyle
+        nuevas = [x for x in marks if x[0] not in [y[0] for y in ms]] + ms   # la marca interna del mismo tipo reemplaza
+        _runs(n.children, nuevas, out)
+
+
+def _render(runs):
+    """Serializador de ProseMirror: marcas por rango, se mantienen abiertas mientras el texto siguiente las comparta."""
+    # espacios: colapsar, sin espacio al principio, sin doble espacio, sin espacio final
+    limpio, prev_esp = [], True
+    for r in runs:
+        t = r[0]
+        if t == 'BR':
+            limpio.append(r); prev_esp = True; continue
+        t = re.sub(r'\s+', ' ', t)
+        if prev_esp: t = t.lstrip(' ')
+        if not t: continue
+        prev_esp = t.endswith(' ')
+        limpio.append((t,) + tuple(r[1:]))
+    while limpio and limpio[-1][0] != 'BR':
+        t = limpio[-1][0].rstrip(' ')
+        if t: limpio[-1] = (t,) + tuple(limpio[-1][1:]); break
+        limpio.pop()
+    top, pila = [], []
+    for r in limpio:
+        ms = sorted(r[1], key=lambda x: RANGO[x[0]])
+        k = 0
+        while k < len(pila) and k < len(ms) and pila[k][0][:2] == ms[k][:2]: k += 1
+        del pila[k:]
+        for m in ms[k:]:
+            o = O(MARK_OUT[m[0]], m[2])
+            o.ff = m[0] == 'textStyle' and m[1][1] is not None
+            o.hl = m[0] == 'highlight' and m[1] == 'b'
+            (pila[-1][1].kids if pila else top).append(o); pila.append((m, o))
+        dest = pila[-1][1].kids if pila else top
+        if r[0] == 'BR':
+            dest.append(O('br', r[3]))
+        else:
+            dest.append(r[0])
+    # una pieza que sale como dos marcas (span con style → textStyle + underline): el nodo fuente va a la de adentro
+    def interna(lista):
+        for o in lista:
+            if not isinstance(o, O): continue
+            ks = [k for k in o.kids if isinstance(k, O)]
+            if o.src is not None and any(k.src is o.src for k in ks):
+                o.src, o.syn = None, True
+            interna(o.kids)
+    interna(top)
+    return top, all(r[2] for r in limpio if r[0] != 'BR') and any(r[0] != 'BR' for r in limpio)
+
+
+def _inline(nodos, out):
+    """Contenido en línea → lista de O/str en `out` (forma serializada de TipTap). Devuelve True si es solo texto de svg."""
+    runs = []
+    _runs(nodos, [], runs)
+    kids, solo_svg = _render(runs)
+    out.extend(kids)
+    return solo_svg
 
 
 def _limpiar(kids):
@@ -119,15 +394,19 @@ def _limpiar(kids):
 
 
 def _flush(corrida, out):
-    elems = [n for n in corrida if isinstance(n, Tag) and n.name not in DROP and (_tiene_texto(n) or n.name == 'br')]   # solo los que dejan algo
-    if not any(_tiene_texto(n) or (isinstance(n, Tag) and n.name == 'br') for n in corrida):
+    if not any(_tt(n) or (isinstance(n, Tag) and n.name == 'br') for n in corrida):
         corrida.clear(); return
+    elems = [n for n in corrida if isinstance(n, Tag) and n.name not in DROP and (_tt(n) or n.name == 'br')]
     sueltos = [n for n in corrida if _txt(n) and n.strip()]
-    if len(elems) == 1 and not sueltos and elems[0].name not in MARKS and elems[0].name != 'br':
+    if len(elems) == 1 and not sueltos and elems[0].name not in MARK_TAG and elems[0].name != 'br' \
+            and id(elems[0]) not in _VARS and id(elems[0]) not in _ENV and not (elems[0].name == 'span' and elems[0].has_attr('style')):
         p = O('p', elems[0])                          # p que representa al único elemento en línea (label, span…)
-        _inline(elems[0].children, p.kids)
+        p.oculto = _inline(elems[0].children, p.kids)
     else:
-        p = O('p', None, syn=True); _inline(corrida, p.kids)
+        p = O('p', None, syn=True); p.oculto = _inline(corrida, p.kids)
+        if p.oculto:
+            svs = [n for n in corrida if isinstance(n, Tag) and _tt(n)]
+            if len(svs) == 1: p.caja = svs[0]                 # el svg suelto es la caja de este párrafo
     _limpiar(p.kids)
     out.append(p); corrida.clear()
 
@@ -137,8 +416,8 @@ def _bloques(nodos, out):
     for n in nodos:
         if _txt(n):
             corrida.append(n); continue
-        if not isinstance(n, Tag): continue
-        if n.name in DROP: continue
+        if not isinstance(n, Tag) or n.name in IGNORA: continue
+        if n.name in DROP and n.name != 'svg': continue
         if n.name in ('ul', 'ol'):
             _flush(corrida, out); out.append(_lista(n)); continue
         if n.name in BLOCKS:
@@ -147,16 +426,21 @@ def _bloques(nodos, out):
                 o = O('blockquote', n); _bloques(n.children, o.kids)
                 if not o.kids: o.kids.append(O('p', None, syn=True))
             else:
-                o = O(n.name, n); _inline(n.children, o.kids); _limpiar(o.kids)
+                o = O(n.name, n); o.oculto = _inline(n.children, o.kids); _limpiar(o.kids)
             out.append(o); continue
         if n.name in BLOCK_TAGS:
             _flush(corrida, out)
-            if any(_bloqueante(c) for c in n.children if isinstance(c, Tag)):
+            if id(n) in _BQ:
+                o = O('blockquote', n); _bloques(n.children, o.kids)     # envoltorio de bloque (A7)
+                if not o.kids: o.kids.append(O('p', None, syn=True))
+                out.append(o)
+            elif any(_bloqueante(c) for c in n.children if isinstance(c, Tag)):
                 _bloques(n.children, out)            # contenedor con bloques adentro: transparente
-            elif _tiene_texto(n):
-                o = O('p', n); _inline(n.children, o.kids); _limpiar(o.kids); out.append(o)
+            elif _tt(n):
+                o = O('p', n); o.oculto = _inline(n.children, o.kids); _limpiar(o.kids); out.append(o)
+                if o.oculto: o.caja = n
             continue
-        corrida.append(n)                             # en línea (marcas, label, span, small…)
+        corrida.append(n)                             # en línea (marcas, label, span, small, svg…)
     _flush(corrida, out)
 
 
@@ -165,6 +449,11 @@ def _lista(n):
     for li in [c for c in n.children if isinstance(c, Tag) and c.name == 'li']:
         x = O('li', li); _bloques(li.children, x.kids)
         if not x.kids: x.kids.append(O('p', None, syn=True))
+        ps = [k for k in x.kids if isinstance(k, O)]
+        if len(ps) == 1 and ps[0].tag == 'p' and ps[0].syn and not ps[0].oculto:
+            # li con solo texto en línea: TipTap lo deja li>p y el texto vive en el p → la caja del li va al p
+            ps[0].src, ps[0].syn = li, False
+            x.src, x.syn = None, True
         o.kids.append(x)
     return o
 
@@ -172,6 +461,10 @@ def _lista(n):
 def simular(e):
     """Forma TipTap del átomo e. Devuelve (raiz, hijos): raiz = nodo fuente que queda representado por div.tiptap
     (o None), hijos = lista de O de primer nivel."""
+    global _VARS, _ENV, _BQ
+    _VARS = variantes(e)
+    _ENV = envoltorios(e)
+    _BQ = bloques_env(e)
     out = []
     _bloques([e], out)
     raiz = None
@@ -305,8 +598,33 @@ def _envolver(conds, regla):
     return regla
 
 
+# html.parser pasa a minúsculas etiquetas y atributos; dentro de un data: URI el svg es XML (distingue mayúsculas):
+# `viewbox` o `lineargradient` no existen ahí y el dibujo sale sin escala ni degradé. Se devuelven a su forma camelCase.
+SVG_CAMEL = ['viewBox', 'preserveAspectRatio', 'gradientUnits', 'gradientTransform', 'patternUnits', 'patternTransform',
+             'patternContentUnits', 'clipPathUnits', 'stdDeviation', 'spreadMethod', 'markerWidth', 'markerHeight',
+             'markerUnits', 'refX', 'refY', 'textLength', 'lengthAdjust', 'startOffset', 'maskUnits', 'maskContentUnits',
+             'filterUnits', 'primitiveUnits', 'attributeName', 'attributeType', 'repeatCount', 'repeatDur', 'keyTimes',
+             'keySplines', 'keyPoints', 'calcMode', 'baseFrequency', 'numOctaves', 'pathLength', 'tableValues',
+             'kernelMatrix', 'surfaceScale', 'specularExponent', 'diffuseConstant', 'xChannelSelector', 'yChannelSelector',
+             'linearGradient', 'radialGradient', 'clipPath', 'textPath', 'foreignObject', 'animateTransform',
+             'animateMotion', 'feGaussianBlur', 'feOffset', 'feColorMatrix', 'feBlend', 'feFlood', 'feComposite',
+             'feMerge', 'feMergeNode', 'feDropShadow', 'feMorphology', 'feTurbulence', 'feDisplacementMap',
+             'feComponentTransfer', 'feFuncA', 'feFuncR', 'feFuncG', 'feFuncB', 'feImage', 'feTile', 'feSpecularLighting',
+             'feDiffuseLighting', 'fePointLight', 'feSpotLight', 'feDistantLight', 'feConvolveMatrix']
+
+
+def _svg_camel(s):
+    for k in SVG_CAMEL:
+        s = re.sub(r'(?<=[\s<])(/?)' + k.lower() + r'(?=[\s=>/])', lambda m: m.group(1) + k, s)
+    return s
+
+
+def _vb(sv):
+    return sv.get('viewBox') or sv.get('viewbox')
+
+
 def _url_svg(sv):
-    s = str(sv)
+    s = _svg_camel(str(sv))
     if 'xmlns=' not in s: s = s.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"', 1)
     s = re.sub(r'\s+', ' ', s)
     return 'url("data:image/svg+xml,' + quote(s, safe=' =:/;,.-_#()\'') .replace('"', "'") + '")'
@@ -327,25 +645,38 @@ class Atomos:
         # (1,2,1) les ganaba a las reglas trasplantadas (1,1,0 para `.pie-legal`): el «©» perdía su margin-top 36.
         # Sus reglas llevan +(0,2,0) de refuerzo (todas igual: el orden de la fuente entre ellas no cambia).
         self.cam_caja = set()
+        self.cam_ff = set()        # caminos de <span style="font-family:inherit"> (pieza variante b)
+        self.cam_hl = set()        # caminos de <mark data-color="transparent"> (envoltorio variante b)
+        self.n_piezas = 0
+        self.celdas = {}           # id(td/th) → (camino del <p> de la tabla, nº de columna)
 
     # ---------- caminos
     def registrar(self, eid, e, es_texto=False):
         cl = '.c' + eid
         raiz_tt = f'{cl}>div>.tiptap'
         es_lista = es_texto is True and e.name in ('ul', 'ol')
-        if es_texto == 'caja':
+        if es_texto in ('caja', 'piezas'):
             # texto nativo cuya clase en la fuente le da caja (padding/ancho/borde: p.fila del «©»): en el lienzo la clase
             # cae en el envoltorio y TipTap mete un <p> adentro → el texto mide sin el padding. Envoltorio contents y la
             # caja de la fuente al <p>.
-            if id(e) not in self._cajas(): return
-            self.n_cajas_txt = getattr(self, 'n_cajas_txt', 0) + 1
-            self.base.append(f'{PFX} {cl}{{display:contents!important}}')
-            self.cam_caja.add(f'{raiz_tt}>{e.name}:nth-child(1)')
-            self._poner(e, f'{raiz_tt}>{e.name}:nth-child(1)')
+            cam_p = f'{raiz_tt}>{e.name}:nth-child(1)'
+            if es_texto == 'caja' and id(e) in self._cajas():
+                self.n_cajas_txt = getattr(self, 'n_cajas_txt', 0) + 1
+                self.base.append(f'{PFX} {cl}{{display:contents!important}}')
+                self.cam_caja.add(cam_p)
+                self._poner(e, cam_p)
+            if any(isinstance(c, Tag) and c.name != 'br' for c in e.children):
+                # A6 · piezas en línea del texto (b/small/span/i con clase): mismo trasplante que en un átomo, sin la raíz
+                # (las reglas de la raíz ya van al envoltorio por lienzo.py)
+                _r, hijos = simular(e)
+                if hijos and isinstance(hijos[0], O) and hijos[0].src is e:
+                    self.n_piezas += 1
+                    self._hijos(hijos[0].kids, cam_p)
             return
         if es_lista:
             self.n_listas += 1
             lista = _lista(e)
+            lis = [c for c in e.children if isinstance(c, Tag) and c.name == 'li']
             for k, li in enumerate(lista.kids, 1):
                 cam_li = f'{raiz_tt}>{e.name}>li:nth-child({k})'
                 self.base.append(f'{PFX} {cam_li}{{display:contents!important}}')
@@ -353,7 +684,7 @@ class Atomos:
                 # la caja del li de la fuente va al primer p del li del lienzo
                 ps = [o for o in li.kids if isinstance(o, O)]
                 if ps:
-                    p0 = ps[0]; p0.src, p0.syn = li.src, False
+                    p0 = ps[0]; p0.src, p0.syn = lis[k - 1], False
                     for j, o in enumerate(ps, 1):
                         self._mapear(o, f'{cam_li}>{o.tag}:nth-child({j})', raiz=False)
             return
@@ -370,6 +701,27 @@ class Atomos:
             self._poner(raiz, raiz_tt, es_raiz=True)
         self._hijos(hijos, raiz_tt)
         self._cerrados(e)
+        self._tablas(e)
+
+    def _tablas(self, e):
+        """Tabla de la fuente: en TipTap es UN párrafo con una pieza (<u>/<s>) por celda. Se emula con grilla: el <p>
+        en display:grid con una columna por celda de la fila (ancho = el `width` de la fuente para esa celda, vía
+        --fz-cN; si no tiene, 1fr) y cada celda bloque de ancho auto."""
+        for T in ([e] if e.name == 'table' else []) + e.find_all('table'):
+            if id(T) not in self.mapa: continue
+            filas = [[c for c in tr.find_all(['td', 'th'], recursive=False)] for tr in T.find_all('tr')]
+            if not filas or not filas[0]: continue
+            n = len(filas[0])
+            if any(len(f) != n for f in filas) or any(c.get('colspan') or c.get('rowspan') for f in filas for c in f): continue
+            if not all(id(c) in self.mapa for f in filas for c in f): continue
+            camT = self.mapa[id(T)][0]
+            cols = ' '.join(f'var(--fz-c{k},1fr)' for k in range(1, n + 1))
+            self.base.append(f'{PFX} {camT}{{display:grid!important;grid-template-columns:{cols};align-items:stretch}}')
+            for f in filas:
+                for k, c in enumerate(f, 1):
+                    self.celdas[id(c)] = (camT, k)
+                    for cam in self.mapa[id(c)]:
+                        self.base.append(f'{PFX} {cam}{{display:block!important;width:auto!important}}')
 
     def _cerrados(self, e):
         """details cerrado de la fuente: lo que no es summary no se pinta → en el lienzo display:none."""
@@ -392,6 +744,23 @@ class Atomos:
             self._mapear(o, f'{cam}>{o.tag}:nth-child({j})', raiz=False)
 
     def _mapear(self, o, cam, raiz):
+        if o.oculto:
+            # párrafo que TipTap arma con el texto de un <svg> (la fuente no lo mide ni lo muestra como texto). Si ese
+            # svg (o su contenedor sin texto visible) es una caja de la fuente, el p queda display:contents con el texto
+            # en 0 y la caja se dibuja como su ::before (fondo = el svg); si no, display:none.
+            if o.caja is not None:
+                self.base.append(f'{PFX} {cam}{{display:contents!important;font-size:0!important;line-height:0!important;'
+                                 f'color:transparent!important}}')
+                self._emular(o.caja, cam, '::before', None)
+            else:
+                self.base.append(f'{PFX} {cam}{{display:none!important}}')
+            return
+        if o.hl:
+            self.cam_hl.add(cam)       # <mark data-color> de TipTap: su inline (fondo/color) le gana a las reglas
+        if o.ff:
+            self.cam_ff.add(cam)       # <span style="font-family:…"> de TipTap: su inline le gana a las reglas
+        if o.tag == 'li' and (o.syn or o.src is None):
+            self.base.append(f'{PFX} {cam}::before,{PFX} {cam}::after{{content:none!important}}')
         if o.syn or o.src is None:
             vacio = not any(isinstance(k, O) or (isinstance(k, str) and k.strip()) for k in o.kids)
             self.base.append(f'{PFX} {cam}{{display:{"none" if vacio else "contents"}!important}}')
@@ -419,10 +788,10 @@ class Atomos:
         self._perdidas(src, cam)
 
     def _perdidas(self, src, cam):
-        """Cajas sin texto que TipTap borró al principio/final de src → ::before/::after de su par en el lienzo."""
+        """Cajas sin texto que TipTap borró al principio/final de src -> ::before/::after de su par en el lienzo."""
         hs = [c for c in src.children if isinstance(c, Tag) and c.name not in ('script', 'style', 'template')]
         def perdida(c):
-            return not _tiene_texto(c) and not (c.name == 'br')
+            return not _tt(c) and not (c.name == 'br')
         def candidata(c):
             return perdida(c) and c.name not in ('input', 'select', 'textarea')
         ini = []
@@ -436,43 +805,46 @@ class Atomos:
         for grupo, ps in ((ini, '::before'), (fin, '::after')):
             cs = [c for c in grupo if candidata(c)]
             if not cs: continue
-            L = cs[0] if ps == '::before' else cs[0]
-            self.pseudo[id(L)] = (cam, ps); self.tags[id(L)] = L
-            self.slots.add((id(src), ps))
-            img = L if L.name in ('img', 'svg') else L.find(['img', 'svg'])
-            dec = ['content:""', 'flex:none', 'box-sizing:border-box',
-                   'display:' + ('block' if L.name in BLOCK_TAGS else 'inline-block')]
-            imp = []
-            if img is not None:
-                if img.name == 'img' and img.get('src'):
-                    u = self.K.a_biblio(img['src'], self.C.ruta.parent)
-                    imp += [f'background-image:url("{u}")']
-                elif img.name == 'svg':
-                    imp += ['background-image:' + _url_svg(img)]
-                imp += ['background-repeat:no-repeat', 'background-position:center']
-                w, h = img.get('width'), img.get('height')
-                if not (w and h) and img.name == 'svg' and img.get('viewBox'):
-                    vb = img['viewBox'].split()
-                    if len(vb) == 4: w, h = vb[2], vb[3]
-                if img is L:
-                    imp += ['background-size:100% 100%']
-                    if w and h and re.fullmatch(r'[\d.]+', str(w)) and re.fullmatch(r'[\d.]+', str(h)):
-                        dec += [f'width:{w}px', f'height:{h}px', f'aspect-ratio:{w}/{h}']
-                elif self._puro(L, img):
-                    imp += ['background-size:100% 100%']
-                    self.pseudo[id(img)] = (cam, ps); self.tags[id(img)] = img
-                    if w and h and re.fullmatch(r'[\d.]+', str(w)) and re.fullmatch(r'[\d.]+', str(h)):
-                        dec += [f'aspect-ratio:{w}/{h}']
+            self._emular(cs[0], cam, ps, src)
+
+    def _emular(self, L, cam, ps, src):
+        """Dibuja la caja perdida L (img/svg o contenedor de uno) como pseudo `ps` del nodo del lienzo `cam`."""
+        self.pseudo[id(L)] = (cam, ps); self.tags[id(L)] = L
+        if src is not None: self.slots.add((id(src), ps))
+        img = L if L.name in ('img', 'svg') else L.find(['img', 'svg'])
+        dec = ['content:""', 'flex:none', 'box-sizing:border-box',
+               'display:' + ('block' if L.name in BLOCK_TAGS or L.name == 'svg' else 'inline-block')]
+        imp = []
+        if img is not None:
+            if img.name == 'img' and img.get('src'):
+                u = self.K.a_biblio(img['src'], self.C.ruta.parent)
+                imp += [f'background-image:url("{u}")']
+            elif img.name == 'svg':
+                imp += ['background-image:' + _url_svg(img)]
+            imp += ['background-repeat:no-repeat', 'background-position:center']
+            w, h = img.get('width'), img.get('height')
+            if not (w and h) and img.name == 'svg' and _vb(img):
+                vb = _vb(img).split()
+                if len(vb) == 4: w, h = vb[2], vb[3]
+            num = w and h and re.fullmatch(r'[\d.]+', str(w)) and re.fullmatch(r'[\d.]+', str(h))
+            if img is L:
+                imp += ['background-size:100% 100%']
+                if num:
+                    dec += ([f'width:{w}px', f'height:{h}px'] if (img.get('width') and img.get('height')) else []) + [f'aspect-ratio:{w}/{h}']
+            elif self._puro(L, img):
+                imp += ['background-size:100% 100%']
+                self.pseudo[id(img)] = (cam, ps); self.tags[id(img)] = img
+                if num: dec += [f'aspect-ratio:{w}/{h}']
+            else:
+                self.imgs[id(img)] = id(L); self.tags[id(img)] = img
+                if num and img.get('width') and img.get('height'):
+                    self.tam[id(img)] = {'width': ((0, 0, 0), -1, f'{w}px'), 'height': ((0, 0, 0), -1, f'{h}px')}
                 else:
-                    self.imgs[id(img)] = id(L); self.tags[id(img)] = img
-                    if w and h and re.fullmatch(r'[\d.]+', str(w)) and re.fullmatch(r'[\d.]+', str(h)):
-                        self.tam[id(img)] = {'width': ((0, 0, 0), -1, f'{w}px'), 'height': ((0, 0, 0), -1, f'{h}px')}
-                    else:
-                        self.tam.setdefault(id(img), {})
-            sel = f'{PFX} :where({cam}){ps}'
-            self.base.append(sel + '{' + ';'.join(dec) + '}')
-            if imp:
-                self.base.append(f'{PFX} {cam}{ps}' + '{' + ';'.join(x + '!important' for x in imp) + '}')
+                    self.tam.setdefault(id(img), {})
+        sel = f'{PFX} :where({cam}){ps}'
+        self.base.append(sel + '{' + ';'.join(dec) + '}')
+        if imp:
+            self.base.append(f'{PFX} {cam}{ps}' + '{' + ';'.join(x + '!important' for x in imp) + '}')
 
     def _cajas(self):
         if not hasattr(self, '_con_caja'): self._puro(None, None)
@@ -509,6 +881,7 @@ class Atomos:
         import lienzo as _L
         for orden, (conds, pre, cont, base) in enumerate(_reglas(hojas, K, self.log)):
             sels_ok = {}
+            cols_ok = {}
             for s in _split_top(pre):
                 if DINAMICOS.search(s): continue
                 s0 = s.strip()
@@ -552,6 +925,8 @@ class Atomos:
                           break
                   for h in hits:
                       hid_ = id(h)
+                      if hid_ in self.celdas and not pe:
+                          cols_ok.setdefault((spec, pr), set()).add(self.celdas[hid_])
                       if hid_ in self.imgs and not pe and not conds and pr is None:
                           self._tam(hid_, spec, orden, cont)
                       if not pe and hid_ in self.pseudo:
@@ -569,7 +944,7 @@ class Atomos:
                           for cam in self.mapa[hid_]:
                               sp = (spec[0], spec[1] + 2, spec[2]) if cam in self.cam_caja else spec
                               sels_ok.setdefault((sp, pe, pr), []).append(cam)
-            if not sels_ok: continue
+            if not sels_ok and not cols_ok: continue
             dec = K.decls_txt(K.reescribir_urls(cont, base), anim)
             import lienzo
             dec = lienzo._decls_lienzo(lienzo.unidades(dec))
@@ -578,11 +953,27 @@ class Atomos:
             if re.search(r'(^|;)visibility:hidden', dec) and re.search(r'(^|;)position:(absolute|fixed)', dec):
                 dec += ';display:none'
             if not dec: continue
+            mw = re.search(r'(?:^|;)width:([^;]+)', dec)
+            for (spec, pr), cs in (cols_ok.items() if mw else []):
+                cc = conds + ([('container', PRESETS[pr])] if pr else [])
+                for camT, k in sorted(cs):
+                    out_reglas.append(_envolver(cc, f'{PFX} :where({camT}){relleno(spec)}{{--fz-c{k}:{mw.group(1)}}}')); n += 1
             for (spec, pe, pr), cams in sels_ok.items():
                 cams = list(dict.fromkeys(cams))
                 sel = f'{PFX} :where({",".join(cams)}){relleno(spec)}{pe}'
                 cc = conds + ([('container', PRESETS[pr])] if pr else [])
                 out_reglas.append(_envolver(cc, sel + '{' + dec + '}')); n += 1
+                hlc = [c for c in cams if c in self.cam_hl]
+                if hlc:
+                    imp_hl = [f'{k}:{v}!important' for k, v in re.findall(r'(?:^|;)(color|background-color|background):([^;!]+)', dec)]
+                    if imp_hl:
+                        out_reglas.append(_envolver(cc, f'{PFX} :where({",".join(hlc)}){relleno(spec)}{pe}{{{";".join(imp_hl)}}}')); n += 1
+                ffc = [c for c in cams if c in self.cam_ff]
+                mff = re.search(r'(?:^|;)font-family:([^;]+)', dec) if ffc else None
+                if mff and '!important' not in mff.group(1):
+                    # la pieza variante b es <span style="font-family:inherit"> en el lienzo: su inline le gana a la regla
+                    out_reglas.append(_envolver(cc, f'{PFX} :where({",".join(ffc)}){relleno(spec)}{pe}'
+                                                    f'{{font-family:{mff.group(1)}!important}}')); n += 1
         # tamaño de la imagen interior de una caja emulada (ícono 27px dentro del círculo de 54px)
         tam = []
         for iid, d in self.tam.items():
@@ -626,7 +1017,65 @@ def css_atomos(C, anim, log, K=None):
     C._estados = estados_script(C)
     log.append(f'atomos: estados de script por preset {sum(len(v) for v in C._estados.values())}')
     C._anim = anim
+    preparar_selectores(K.hojas_de(C.html, C.ruta), C.sopa)
     A = Atomos(C, K, log)
     for reg in getattr(C, 'atomos_reg', []):
         A.registrar(*reg)
     return A.css()
+
+
+# ============================================================== 4. gancho único (COMPILADOR y LIENZO usan el mismo)
+MARK_PREVIEW = '#preview-container :where(mark.fz-mk){background-color:transparent;color:inherit}'
+BQ_PREVIEW = ('#preview-container :where(blockquote.fz-bq){margin:0;padding:0;border:0;font:inherit;color:inherit;'
+              'background:none;quotes:none;box-shadow:none}')
+
+
+def enganchar(K, activo=lambda nombre: True, piezas=True):
+    """Engancha atomos.py en el módulo `compilar` K (sin editarlo). `activo(nombre_pagina)` decide por página.
+      · Compilador.hoja: registra átomos, listas de texto, textos con caja y textos con piezas en línea;
+      · Compilador.html_limpio (piezas=True): marca las piezas (raya transparente) y pasa los envoltorios a <mark>
+        — CAMBIA el HTML de la preview (no-op medido con fiel.py: P1–P5 y P4 iguales en termómetro);
+      · css_pagina: + regla :where(mark.fz-mk) (si hubo marcas) + css_atomos (todo bajo #previewer).
+    Integración en compilar_r3.py: `import atomos; atomos.enganchar(compilar, activo=_atomos_en)` en lugar del gancho L03."""
+    import copy as _copy
+    import lienzo as _L
+    _hoja, _limpio, _css = K.Compilador.hoja, K.Compilador.html_limpio, K.css_pagina
+
+    def hoja(self, e, path, els):
+        self._src_hoja = e
+        x = _hoja(self, e, path, els)
+        if not activo(self.nombre): return x
+        cc = x.get('extra', {}).get('customClass', {}).get('value') or []
+        reg = self.__dict__.setdefault('atomos_reg', [])
+        if 'fz-atomo' in cc: reg.append((x['id'], e, False))
+        elif 'fz-uno' in cc and e.name in ('ul', 'ol'): reg.append((x['id'], e, True))
+        elif 'fz-uno' in cc and e.get('class'): reg.append((x['id'], e, 'caja'))
+        elif 'fz-uno' in cc and piezas and any(isinstance(c, Tag) and c.name != 'br' for c in e.children):
+            reg.append((x['id'], e, 'piezas'))
+        return x
+
+    def html_limpio(self, e, con_raiz=True):
+        if not (piezas and activo(self.nombre)): return _limpio(self, e, con_raiz)
+        if not getattr(self, '_sel_ok', False):
+            preparar_selectores(K.hojas_de(self.html, self.ruta), self.sopa); self._sel_ok = True
+        src = e if e.parent is not None else getattr(self, '_src_hoja', None)   # átomo: `e` es una copia del nodo
+        e2 = _copy.copy(e)
+        envolver(e2, src)
+        h = _limpio(self, e2, con_raiz)
+        self.__dict__.setdefault('_textos_html', []).append(h)
+        return h
+
+    def css_pagina(C, log):
+        if not activo(C.nombre):
+            _L.ATOMOS = False
+            return _css(C, log)
+        _L.ATOMOS = True
+        css, anim = _css(C, log)
+        extra = ''.join(r + '\n' for k, r in (('fz-mk', MARK_PREVIEW), ('fz-bq', BQ_PREVIEW))
+                        if piezas and any(k in h for h in getattr(C, '_textos_html', [])))
+        if extra:
+            i = css.find('/* ===== FIEL · LIENZO del editor')
+            css = (css[:i] + extra + css[i:]) if i >= 0 else css + '\n' + extra
+        return css + '\n' + css_atomos(C, anim, log, K), anim
+
+    K.Compilador.hoja, K.Compilador.html_limpio, K.css_pagina = hoja, html_limpio, css_pagina

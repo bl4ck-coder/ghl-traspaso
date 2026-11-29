@@ -35,14 +35,21 @@ def _K():
 VW = {'vw': 'cqw', 'svw': 'cqw', 'lvw': 'cqw', 'dvw': 'cqw', 'vi': 'cqi', 'vmin': 'cqmin', 'vmax': 'cqmax'}
 
 
+VH = {'vh', 'svh', 'lvh', 'dvh', 'vb'}
+
+
 def unidades(texto):
-    """vw→cqw (por tokens; no toca strings ni url())."""
-    if not re.search(r'\d(?:s|l|d)?v(?:w|i|min|max)\b', texto): return texto
+    """vw→cqw; vh→calc(N*var(--fz-vh)) (por tokens; no toca strings ni url()).
+    R5: el lienzo del editor no tiene un alto de ventana que signifique algo (72vh del héroe de las fichas daba 640
+    en vez de 684): se usa el alto de la ventana con que se mide la fuente (950; 844 a 390), en --fz-vh."""
+    if not re.search(r'\d(?:s|l|d)?v(?:w|i|h|b|min|max)\b', texto): return texto
     def walk(toks):
-        for t in toks:
+        for k, t in enumerate(toks):
             if t.type == 'dimension' and t.lower_unit in VW:
                 t.unit = VW[t.lower_unit]; t.lower_unit = t.unit
                 t.representation = t.representation  # el número queda igual
+            elif t.type == 'dimension' and t.lower_unit in VH:
+                toks[k] = tinycss2.parse_component_value_list(f'calc({t.representation} * var(--fz-vh,9.5px))')[0]
             elif t.type == 'function':
                 walk(t.arguments)
             elif t.type in ('() block', '[] block', '{} block'):
@@ -150,6 +157,8 @@ def _decls_lienzo(d):
 PUENTES_L = """
 /* ===== FIEL · LIENZO del editor (fiel/compilar/lienzo.py {V}; solo #previewer: la preview no lo ve) ===== */
 #previewer{container:lienzo/inline-size;scrollbar-width:none}
+#previewer>.page-wrapper{--fz-vh:9.5px}
+@container lienzo (max-width:499px){#previewer>.page-wrapper{--fz-vh:8.44px}}
 #previewer :is(.c-section,.c-row,.c-column):where(.fz-n){display:block}
 #previewer :where(.c-section,.c-row,.c-column,.c-wrapper,.inner){container-type:normal!important}
 #previewer :where(.c-section>.inner,.c-row>.inner,.c-column>.inner,.fz-anon,.c-heading.c-wrapper,.c-rich-text.c-wrapper,.c-paragraph.c-wrapper,.c-sub-heading.c-wrapper,.c-bullet-list.c-wrapper,.c-image.c-wrapper,.image-container>div,.image-container>div>div,.fz-atomo,.fz-atomo>div,.fz-atomo>div>.tiptap,.fz-uno>div,.fz-uno>div>.tiptap,.fz-uno>div>.tiptap>:is(ul,ol),.fz-svgw,.fz-svgw>.svg-component,.c-svg.c-wrapper,.fz-widget-fila>.inner,.vertical.inner,.inner.w-100){display:contents}

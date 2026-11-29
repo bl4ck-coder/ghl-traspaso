@@ -13,7 +13,7 @@ echo "compilador $(date +%H:%M) $pag" > "$L"
 trap 'rm -f "$L"' EXIT
 timeout 120 node comun/api.cjs leer "$pid" "$S/$pag-base.json" || exit 3
 cp "$S/$pag-base.json" "fiel/compilar/respaldos/$pag-$(date +%m%d-%H%M%S).json"
-C="uv run -q --with tinycss2 --with beautifulsoup4 python ${COMP:-fiel/compilar/compilar_r3.py} $pag --base $S/$pag-base.json"   # COMP=fiel/compilar/compilar_r3.py para la v1d (ronda 3)
+C="uv run -q --with tinycss2 --with beautifulsoup4 python ${COMP:-fiel/compilar/compilar.py} $pag --base $S/$pag-base.json"   # COMP=fiel/compilar/compilar_r3.py para la v1d (ronda 3)
 $C > "$S/$pag-compilar.log" || { cat "$S/$pag-compilar.log"; exit 4; }
 cp "fiel/compilar/salida/$pag.json" "$S/$pag-c1.json"
 $C > /dev/null; cmp -s "$S/$pag-c1.json" "fiel/compilar/salida/$pag.json" || { echo "NO IDEMPOTENTE"; exit 5; }

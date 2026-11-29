@@ -15,14 +15,14 @@ Forma (CONTRATO v1):
   · CSS: todas las hojas en orden, selectores reescritos (ver reescribir_selector), prefijo
     `:is(#preview-container,#previewer)`, @media → también @container lienzo para el editor.
 """
-import argparse, hashlib, json, re, sys, copy
+import argparse, hashlib, json, os, re, sys, copy
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit, unquote
 
 import tinycss2
 from bs4 import BeautifulSoup, NavigableString, Tag, Comment
 
-VERSION = 'v1c'
+VERSION = 'v2'   # R5: v1c + los arreglos de compilar_r3.py (v1d + wrap, urange, sombra, hijo, d7b, d7min, i14) escritos adentro
 AQUI = Path(__file__).resolve().parent
 P = AQUI.parents[1]
 import sys as _s; _s.path.insert(0, str(Path(__file__).resolve().parents[2] / 'comun')); import caso as CASO  # noqa: E402  datos del caso (paginas.json / FIEL_*), ver comun/caso.py
@@ -235,10 +235,24 @@ class Compilador:
         ids_form = {(x.get('extra', {}).get('formId') or {}).get('value') for x in base_forms}
         self.reemplaza = {sid for sid in self.maqueta_secs
                           if any(self.form_sec.get(fid) == sid for fid in ids_form) or 'section-' + sid in en_sec}
+        # D7 (v1d): maqueta de un formulario conectado DENTRO de una fila/columna de la fuente → hueco `data-fz-d7` que
+        # ocupa el widget (columna neutra fz-anon fz-d7). Maqueta hija directa de la sección → D1 (fila propia al final).
+        self.d7_slot, self.d7_col = {}, {}
         for f in self.sopa.select('form[data-maqueta]'):
             sec = f.find_parent('section')
-            if sec is not None and sec.get('id') in self.reemplaza:
-                f.decompose()   # D1: el widget conectado reemplaza la maqueta (va en fila propia al final de la sección)
+            if sec is None or sec.get('id') not in self.reemplaza: continue
+            c = f.find_previous_sibling(string=lambda x: isinstance(x, Comment))
+            m = re.search(r'GHL:\s*formulario\s+([A-Za-z0-9]{12,})', str(c or ''))
+            if f.parent is not sec and f.parent.name != 'section':
+                f.attrs = {'data-fz-d7': m.group(1) if m else 'sec:' + sec['id']}; f.clear()
+            else:
+                f.decompose()
+        global PUENTES, HTML_CLASES, FUENTES
+        PUENTES = PUENTES_BASE + D7MIN.get(nombre, '')
+        # v1d · body: las clases de <html>/<body> de la fuente van delante del prefijo (`.eq-reloj-sos #preview-container …`)
+        cl = set(self.sopa.body.get('class') or []) | set((self.sopa.html.get('class') or []) if self.sopa.html else [])
+        HTML_CLASES = {'js', 'no-js'} | cl
+        FUENTES = fuentes_con_rango(FUENTES0) if 'fonts.googleapis.com' in self.html else FUENTES0
 
     def clases_caja(self):
         """Clases a las que alguna hoja de la fuente da display flex/grid (selector que termina en .clase)."""
@@ -329,7 +343,23 @@ class Compilador:
         return r
 
     def hoja(self, e, path, els):
+        x = self._hoja(e, path, els)
+        if ATOMOS_HOOK and atomos_en(self.nombre):   # L03 (solo como programa: compilar_a.py agrega atomos.py por su cuenta)
+            cc = x.get('extra', {}).get('customClass', {}).get('value') or []
+            reg = self.__dict__.setdefault('atomos_reg', [])
+            if 'fz-atomo' in cc: reg.append((x['id'], e, False))
+            elif 'fz-uno' in cc and e.name in ('ul', 'ol'): reg.append((x['id'], e, True))
+            elif 'fz-uno' in cc and e.get('class'): reg.append((x['id'], e, 'caja'))
+        return x
+
+    def _hoja(self, e, path, els):
         t = tipo(e)
+        if t not in ('img', 'texto'):
+            # v1d · atomo: los nodos de adentro de átomos/svg llevan sus marcas de posición de la fuente (son hermanos reales
+            # también en GHL): `:where(.fz-i-3, :not(.fz-n):nth-child(3))` matchea (tensiómetro «La más baja»).
+            for d in [e] + e.find_all(True):
+                extra = [c for c in self.posicion(d) if c not in (d.get('class') or [])]
+                if extra: d['class'] = list(d.get('class') or []) + extra
         if t == 'img':
             x = self.M.nuevo('c-image', 'image-' + hid(self.nombre, path, 'img'))
             cl = list(e.get('class') or []) + ['fz-n', 'fz-img']
@@ -375,6 +405,14 @@ class Compilador:
 
     def poner(self, e, path, padre, els):
         """Coloca el nodo fuente e bajo el nodo GHL padre (tipo 'section'|'row'|'col')."""
+        if e.has_attr('data-fz-d7'):   # D7: hueco de la maqueta → columna neutra donde widgets() pone el widget
+            if padre['type'] == 'row':
+                col = self._col(path + '/d7', ['fz-anon', 'fz-d7']); els.append(col); padre['child'].append(col['id'])
+            else:   # bajo columna o sección: fila + columna neutras (display:contents), el widget queda en el flujo del padre
+                fa = self._fila(path + '/d7', ['fz-anon']); els.append(fa); padre['child'].append(fa['id'])
+                col = self._col(path + '/d7', ['fz-anon', 'fz-d7']); els.append(col); fa['child'].append(col['id'])
+            self.d7_slot[e['data-fz-d7']] = col['id']
+            return
         if e.name == 'form' and e.has_attr('data-maqueta'):
             sec = e.find_parent('section')
             if sec is not None and sec.get('id') in self.reemplaza:
@@ -405,7 +443,11 @@ class Compilador:
         if k == 'row':
             grupo = None
             for i, c in enumerate(hs):
-                if tipo(c) == 'cont':
+                if c.has_attr('data-fz-d7'):   # D7: el hueco es una columna propia
+                    grupo = None
+                    col = self._col(f'{path}/{i}/d7', ['fz-anon', 'fz-d7']); els.append(col); nodo['child'].append(col['id'])
+                    self.d7_slot[c['data-fz-d7']] = col['id']
+                elif tipo(c) == 'cont':
                     grupo = None; self.poner(c, f'{path}/{i}', nodo, els)
                 else:
                     if grupo is None:
@@ -501,6 +543,21 @@ class Compilador:
             fr['child'].append(cw['id']); cw['child'].append(w['id'])
             s['metaData']['child'].append(fr['id']); s['elements'] += [fr, cw, w]
             puestos.append({'widget': w['id'], 'tag': w['tagName'], 'seccion': s['id']})
+        if not self.d7_slot: return puestos
+        for s in secciones:   # D7: el widget sale de su fila propia y entra en el hueco de la maqueta
+            E = {x['id']: x for x in s['elements']}
+            for fr in [x for x in s['elements'] if 'fz-widget-fila' in (x.get('extra', {}).get('customClass', {}).get('value') or [])]:
+                cw = E[fr['child'][0]]; w = E[cw['child'][0]]
+                fid = (w.get('extra', {}).get('formId') or {}).get('value')
+                slot = self.d7_slot.get(fid)
+                if not slot and s['id'].startswith('section-'):
+                    slot = self.d7_slot.pop('sec:' + s['id'][len('section-'):], None)
+                if not slot or slot not in E: continue
+                E[slot]['child'].append(w['id'])
+                s['metaData']['child'].remove(fr['id'])
+                s['elements'] = [x for x in s['elements'] if x['id'] not in (fr['id'], cw['id'])]
+                for p in puestos:
+                    if p['widget'] == w['id']: p['d7'] = slot
         return puestos
 
     def compilar(self):
@@ -637,7 +694,50 @@ def reescribir_relativo(sel):
     return _relativo(toks) + pe
 
 
+# Envoltorios de GHL entre dos nodos de la fuente (medido en el HTML de las 14 previews): `A > B` en la preview exige que
+# entre A y B haya solo estos (R4 · hijo; R5 · + .image-container/.svg-component, K31).
+ENV = ':not(.fz-n,.inner,.c-wrapper,.text-output,.fz-anon,.fz-svgw,.image-container,.svg-component,div:not([class]),div[class=""])'
+_EN_PREVIEW = [False]   # lo pone reescribir_selector: hijo e i14 solo con el prefijo de la preview (el lienzo tiene otra cadena)
+
+
 def _relativo(toks):
+    if _EN_PREVIEW[0]:
+        herm = any(c in ('+', '~') for c, _ in toks)
+        if herm: return _relativo_hermano(toks)
+        if any(c == '>' for c, _ in toks): return _relativo_hijo(toks)
+    return _relativo_v1(toks)
+
+
+def _relativo_hijo(toks):
+    """R4 · hijo (Kit P1): `A > B` = B descendiente de A sin otro nodo fuente NI otro nodo con clase que no sea envoltorio
+    de GHL en el medio (los nodos que mete un script, `.kd-aura > i`, ya no matchean)."""
+    acc = ''
+    for comb, comp in toks:
+        c2 = reescribir_compuesto(comp)
+        if comb is None: acc = c2
+        elif comb == ' ': acc = f'{acc} {c2}'
+        elif comb == '>': acc = f'{acc} {c2}:where(:not({acc} .fz-n {c2})):where(:not({acc} {ENV} {c2}))'
+    return acc
+
+
+def _relativo_hermano(toks):
+    """R5 · I14: en `A+B`/`A~B` el hermano envuelto va en un .c-wrapper que NO es columna ni fila (las columnas y filas
+    son nodos de la fuente). Con W = .c-wrapper,.c-column,.c-row, `.fila-zona h2+p` pegaba en el p de la otra columna."""
+    acc = ''
+    for comb, comp in toks:
+        c2 = reescribir_compuesto(comp)
+        if comb is None: acc = c2
+        elif comb == ' ': acc = f'{acc} {c2}'
+        elif comb == '>': acc = f'{acc} {c2}:where(:not({acc} .fz-n {c2}))'
+        elif comb in '+~':
+            pre_acc, ult = toks_last(acc)
+            W = ':where(.c-wrapper:not(.c-column):not(.c-row))'
+            A = f':is({acc},{pre_acc}{W}:has({ult}))'
+            acc = f':is({A}{comb}{c2},{A}{comb}{W} {c2})'
+    return acc
+
+
+def _relativo_v1(toks):
     acc = ''
     for comb, comp in toks:
         c2 = reescribir_compuesto(comp)
@@ -673,6 +773,12 @@ def es_html(comp):
 
 
 def reescribir_selector(sel, pfx=PFX):
+    _EN_PREVIEW[0] = (pfx == PFX)
+    try: return _reescribir_selector(sel, pfx)
+    finally: _EN_PREVIEW[0] = False
+
+
+def _reescribir_selector(sel, pfx=PFX):
     sel = sel.strip()
     toks = tokens_selector(sel)
     if not toks: return sel
@@ -794,12 +900,15 @@ def hojas_de(html, ruta):
 PUENTES = """
 /* ===== FIEL · puentes del COMPILADOR (antes del CSS de la fuente; ver references/compilador-fiel.md) ===== */
 {P} :where(.c-section>.inner,.c-row>.inner,.c-column>.inner,.fz-anon,.c-heading.c-wrapper,.c-rich-text.c-wrapper,.c-paragraph.c-wrapper,.c-image.c-wrapper,.image-container,.image-container>div,.image-container>div>div,.fz-atomo,.fz-uno>div,.fz-uno>div>:is(ul,ol),.fz-svgw,.fz-svgw>.svg-component,.c-svg.c-wrapper,.fz-widget-fila>.inner){display:contents}
-{P} :where(.fz-atomo>div){display:block;margin:0;padding:0}
+{P} :where(.fz-atomo>div){display:contents}
 {P} :where(.fz-atomo) :where(input,button,select,textarea,label,fieldset,legend){all:revert}
 {P} :where(.c-wrapper,.inner,.image-container,.svg-component)>span:empty{display:none}
 {P} :where(.fz-n.c-section,.fz-n.c-row,.fz-n.c-column,.fz-anon){width:auto!important;flex:0 1 auto!important;padding-left:0!important;padding-right:0!important;margin-left:0!important;margin-right:0!important;padding-top:0;padding-bottom:0;margin-top:0;margin-bottom:0;max-width:none;position:static;z-index:auto;background:none;box-shadow:none;border:0;border-radius:0;backdrop-filter:none;animation:none}
+{P} :where(.fz-n.fz-figure,.fz-n.fz-blockquote){margin:1em 40px!important}
+{P} :where(.fz-n.fz-dl){margin-top:1em;margin-bottom:1em}
+{P} :where(.fz-n.fz-dd){margin-left:40px!important}
 {P} :where(.fz-uno,.fz-atomo,.fz-atomo>div,.fz-uno>div){font-family:inherit;font-size:inherit;font-weight:inherit;font-style:inherit;line-height:inherit;color:inherit;letter-spacing:inherit;text-align:inherit;text-transform:inherit;text-shadow:none;word-break:normal;padding:0;margin:0;background:none;border:0;box-shadow:none;width:auto;height:auto}
-{P} :where(.fz-uno.fz-caja>div>:is(h1,h2,h3,h4,h5,h6,p,blockquote)){display:contents}
+{P} :where(.fz-uno>div>:is(h1,h2,h3,h4,h5,h6,p,blockquote)){display:contents}
 {P} :where(.fz-n):is(h1,h2,h3,h4,h5,h6,p):empty::after{content:none}
 {P} .fz-uno>div>*{margin:0!important;padding:0!important;font:inherit!important;color:inherit!important;letter-spacing:inherit!important;text-transform:inherit!important;text-align:inherit!important;text-wrap:inherit!important;line-height:inherit!important;list-style:inherit!important}
 {P} :where(.c-heading,.c-rich-text,.c-paragraph,.c-image).c-wrapper{word-break:normal}
@@ -808,10 +917,37 @@ PUENTES = """
 {P} :where(.c-custom-code.c-wrapper:has(.fiel-isla),.c-custom-code.c-wrapper:has(.fiel-ld)){position:absolute!important;width:0!important;height:0!important;overflow:hidden!important;padding:0!important;margin:0!important}
 {P} :where(img.fz-img){max-width:100%}
 """
+# v1d · pie: display:contents en el div>h/p de TODOS los textos (antes solo fz-caja): la caja del texto es la de la fuente (V13 «©»).
+# v1d · atomo: el div interno del átomo es display:contents (el átomo vuelve a ser ítem flex/grid de su padre, V13 círculos).
+# v1d · ua: márgenes del navegador de figure/blockquote/dl/dd, que en GHL son div (V13 retrato de Daniel).
+# R4 · wrap: GHL pone body{overflow-wrap:break-word}; la fuente hereda normal (reloj-sos 390, adaptación 1920).
+# R4 · sombra (I08): la fila de la fuente justo antes de un widget conectado sube a su propio contexto (sin :where: el
+#      puente fz-n pone position:static con la misma especificidad).
+# R4 · d7b (I12.1): el hermano de una columna D7 va arriba (align-self:start), como en la fuente (Home blog 1920).
+PUENTES = (PUENTES + '\n{P}{overflow-wrap:normal;word-wrap:normal}\n'
+           + '{P} .c-row.fz-n:has(+ .fz-widget-fila){position:relative;z-index:1}\n'
+           + '{P} :where(.inner>.c-row.fz-n:has(~ .c-row>.inner>.fz-d7)){align-self:start}\n')
+PUENTES_BASE = PUENTES
+# R4 · d7min (I12.2): en Home la maqueta D7 (min-content 362 por el <select>) ensanchaba la pista 1fr de .fila-contacto
+# (≤1100 px); sin maqueta la pista mide 350. Solo Home. Se suma por página en Compilador.__init__.
+D7MIN = {'home': '@media (max-width:1100px){{P} .fila-contacto{grid-template-columns:minmax(362px,1fr)!important}}\n'}
+FUENTES0 = None   # se fija abajo (urange)
 
 FUENTES = """@font-face{font-family:"Bricolage Grotesque";src:url("https://files.leadconnectorhq.com/file/6b08f14a3abd658855d91b2a/pruba-bricolagegrotesque-normal-400-800.woff2") format("woff2");font-weight:400 800;font-style:normal;font-display:swap}
 @font-face{font-family:"Figtree";src:url("https://files.leadconnectorhq.com/file/6b08f16eab9c968c9c94ff42/pruba-figtree-var.ttf") format("truetype");font-weight:300 900;font-style:normal;font-display:swap}
 """
+FUENTES0 = FUENTES
+
+
+def fuentes_con_rango(fu):
+    """R4 · urange: la fuente carga Google Fonts = subconjuntos con unicode-range; un glifo fuera de ellos («≤», «→») lo
+    dibuja una fuente del sistema. Nuestros archivos son completos: el @font-face lleva la unión de los rangos de Google
+    (google-rangos.json). Solo si la página usa Google Fonts (la home usa archivos locales completos)."""
+    rangos = json.loads((AQUI / 'google-rangos.json').read_text(encoding='utf-8'))
+    def r(m):
+        b = m.group(0); fam = re.search(r'font-family:"([^"]+)"', b).group(1)
+        return b[:-1] + ';unicode-range:' + rangos[fam] + '}' if fam in rangos else b
+    return re.sub(r'@font-face\{[^}]*\}', r, fu)
 
 
 def css_pagina(C, log):
@@ -835,10 +971,25 @@ def css_pagina(C, log):
     css = (FUENTES + PUENTES.replace('{P}', PFX) + '\n'.join(extra) + '\n' + '\n'.join(partes_p)
            + '\n/* ===== FIEL · lienzo del editor: @media de la fuente como @container lienzo ===== */\n'
            + '\n'.join(x for x in partes_l if x.strip()))
+    at = ATOMOS_HOOK and atomos_en(C.nombre)
     if LIENZO_PY:
         import lienzo   # fiel/compilar/lienzo.py (dueño LIENZO, D4): todo bajo #previewer, la preview no cambia (L02.3)
+        if ATOMOS_HOOK: lienzo.ATOMOS = at
         css = css + '\n' + lienzo.css_lienzo(C, anim, log)
+    if at:
+        import atomos   # fiel/compilar/atomos.py (dueño LIENZO, L03): forma nativa de los átomos en el lienzo, todo bajo #previewer
+        css = css + '\n' + atomos.css_atomos(C, anim, log, sys.modules[__name__])
     return css, anim
+
+
+# L03 · átomos del lienzo: ATOMOS_PY = páginas (coma), 'todas' o '' (apagado). Solo cuando corre como programa
+# (pasar.sh/orq.sh/repaso.sh); fiel/lienzo/compilar_a.py importa este módulo y agrega atomos.py por su cuenta.
+ATOMOS_PAGS = set(x for x in os.environ.get('ATOMOS_PY', 'gracias-gestion,gracias-cuidadores,gracias-adaptacion,gracias-kit').split(',') if x)
+ATOMOS_HOOK = False
+
+
+def atomos_en(nombre):
+    return 'todas' in ATOMOS_PAGS or nombre in ATOMOS_PAGS
 
 
 # ============================================================== validación
@@ -962,4 +1113,6 @@ def main():
 
 
 if __name__ == '__main__':
+    sys.modules.setdefault('compilar', sys.modules[__name__])   # lienzo.py/atomos.py ven ESTE módulo (globales por página: HTML_CLASES, FUENTES, PUENTES)
+    ATOMOS_HOOK = bool(ATOMOS_PAGS)
     main()
