@@ -10,10 +10,10 @@ Herramientas de la ruta FIEL de la skill (`references/compilador-fiel.md`, `refe
 | carpeta | qué hace | dueño en el lote |
 |---|---|---|
 | `fiel/compilar/` | `compilar.py` (fuente → pageData + CSS de preview), `compilar_r3.py` (envoltorio con los arreglos de rondas 3–4 por bandera), `lienzo.py` + `atomos.py` (CSS del lienzo del editor), `pasar.sh` (ciclo seguro de una página), `repaso.sh`, `orq.sh`/`orq_medir.sh` (probar en la página de prueba), `idioma.cjs` (idioma de la página por el panel SEO), `isla_ok.py`, sondas (`sonda.py`, `reglas.py`, `pseudo.py`, `corte.py`, `hijos.py`, `lineas.py`, `envoltorios.py`, `inv_atomos.py`, `ver.py`) | COMPILADOR |
-| `fiel/runtime/` | `isla.js` (runtime de movimiento que corre los scripts de la fuente dentro de GHL), `armar.py` (arma `runtime-<pagina>.json` por página), `insertar.py` (lo mete en el pageData) | MOVIMIENTO |
+| `fiel/runtime/` | `isla.js` (runtime de movimiento que corre los scripts de la fuente dentro de GHL), `armar.py` (arma `runtime-<pagina>.json` por página), `insertar.py` (lo mete en el pageData), `fase.py` (mide en la fuente el decimal del borde de cada bloque, `fase-<pagina>.json`, para que la isla corrija la fase subpíxel en bloques con widget) | MOVIMIENTO |
 | `fiel/verificar/` | `fiel.py` (puertas P1–P5 y P8 contra la preview), `fiel_editor.cjs` + `fiel_editor_juicio.py` (P6/P7 en el editor real) | VERIFICADOR |
 | `fiel/movimiento/` | `muestrear.py` (P4: misma secuencia de scroll/hover/teclado en fuente y preview), `inventario.py` (efectos de la fuente), `nativo4.sh` + `guardar_orq.sh` (runtime probado en compilado nativo, en la página de prueba) | MOVIMIENTO |
-| `fiel/lienzo/` | `ciclo.sh` (compilar con lienzo → guardar en prueba → medir el lienzo → juicio P6a), `editor.cjs`, `medir.js`, `estados.py`, `diag.py`, `quien.js`, `no_preview.py`, `sonda-tiptap.js`, `compilar_a.py` | LIENZO |
+| `fiel/lienzo/` | `ciclo.sh` (compilar con lienzo → guardar en prueba → medir el lienzo → juicio P6a), `editor.cjs`, `medir.js`, `estados.py`, `diag.py`, `quien.js`, `no_preview.py`, `sonda-tiptap.js`, `sonda-esquema.js` + `sonda-parse.js` (esquema real de TipTap y su parser, solo lectura), `compilar_a.py` | LIENZO |
 | `fiel/activos/` | `inventario.py`, `cruce.py`, `manifiesto.py`, `fuentes.py`: inventario de imágenes/fuentes/videos y mapa a la biblioteca de medios (`references/activos-ghl.md`) | ACTIVOS |
 | `fiel/coordinacion/` | `ciclo.py`: junta lo nuevo de los archivos compartidos y de los logs de cada rol (solo lectura) | COORDINADOR |
 | `comun/` | `api.cjs` (leer/guardar el pageData de un borrador por la API interna; se niega si hay un editor abierto o si la página está protegida), `cdp.cjs`, `bloques.py`, `arreglar.py`, `caso.py`/`caso.cjs` (datos del caso) | todos |
@@ -27,7 +27,7 @@ Nada del cliente está en el código. Se pone en la raíz de trabajo (todo en `.
 | `fuentes.json` | `[{file, slug}]`: archivo fuente → slug en GHL (para traducir enlaces internos) | lo armás al planear el sitio |
 | `activos.json`, `fiel/activos/MANIFIESTO.json` | ruta local de cada activo → URL en la biblioteca de medios de GHL | `fiel/activos/` (`references/activos-ghl.md`) |
 | `comun/plantillas.json`, `fiel/compilar/moldes.json` | elementos reales de GHL tomados de un borrador propio (moldes de sección/fila/columna/texto) | leer un borrador con `node comun/api.cjs leer <pageId>` y extraer los elementos |
-| `fiel/runtime/runtime-<pagina>.json` | runtime armado por página | `python fiel/runtime/armar.py todas` |
+| `fiel/runtime/runtime-<pagina>.json`, `fase-<pagina>.json` | runtime armado por página y fase subpíxel de la fuente | `python fiel/runtime/fase.py todas` y después `python fiel/runtime/armar.py todas` |
 
 Variables de entorno (todas con valor por defecto, ver `comun/caso.py`):
 
@@ -35,7 +35,7 @@ Variables de entorno (todas con valor por defecto, ver `comun/caso.py`):
 |---|---|---|
 | `FIEL_SITIO` | carpeta padre de `tools/fiel` | carpeta del sitio fuente (se sirve con `http.server` para medir) |
 | `FIEL_PAGINAS` | `paginas.json` en la raíz de trabajo | otro json de caso |
-| `FIEL_SCRATCH` | `<tmp>/fiel` | temporales y logs (`comp/`, `mov/`, `lienzo/`) |
+| `FIEL_SCRATCH` | `<tmp>/fiel` | temporales y logs (`comp/`, `mov/`, `lienzo/`). Si tu carpeta temporal se poda sola, copiá a la carpeta del caso el log y el resumen de cada corrida que cites |
 | `FIEL_ORQ`, `FIEL_ORQ_LIENZO` | `orq`, `orq_lienzo` del json | página de prueba donde se guarda sin tocar las reales |
 | `GHL_APP`, `GHL_LOCATION_ID`, `GHL_SITE_ID` | `app`, `location_id`, `site_id` del json | dominio de la app (marca blanca), subcuenta y sitio |
 | `CDP_URL` | `http://127.0.0.1:9333` | Chromium con la sesión de GHL |

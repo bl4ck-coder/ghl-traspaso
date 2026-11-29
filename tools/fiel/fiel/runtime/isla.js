@@ -14,6 +14,8 @@
    6. Restaura C3/C4 (clases fd--, fid--, fs--) como atributos, ids y custom properties, y lo repite si GHL cambia nodos.
    7. Cuando GHL terminó de hidratar (evento hydrationDone + 250 ms sin cambios), corre los scripts de la fuente en el
       orden en que los ejecuta el navegador en la fuente (clásicos del body, después defer y module en orden).
+   8. (v5) Widgets conectados: parte la .r8-placa de una consulta que tiene widget (I13) y pone la fase subpíxel de la
+      fuente debajo de cada bloque con widget (I10/I15, decimal medido por fiel/runtime/fase.py).
    No reescribe efectos: los scripts van tal cual (salvo las adaptaciones de ruta listadas en runtime-<pagina>.json). */
 (() => {
   const S = document.currentScript;
@@ -23,6 +25,7 @@
   let D;
   try { D = JSON.parse(document.getElementById('fiel-rt-datos').textContent); } catch (e) { console.warn('FIEL: sin datos', e); return; }
   const F = window.__FIEL = { pagina: D.pagina, pathname: D.pathname, t0: performance.now(), log: [], perdidas: 0, listo: false };
+  const NAT = { gBCR: Element.prototype.getBoundingClientRect };   // v5: cajas nativas para la fase y la placa
   const t = () => Math.round(performance.now() - F.t0);
   const marca = m => F.log.push([t(), m]);
 
@@ -251,7 +254,7 @@
       }
     }
     if (clases && F.activo) reponerClases();
-    if (cambio) { ultimo = performance.now(); if (F.listo) { clearTimeout(F._r); F._r = setTimeout(() => { restaurar(); reponerClases(); }, 60); } }
+    if (cambio) { ultimo = performance.now(); if (F.listo) { clearTimeout(F._r); F._r = setTimeout(() => { restaurar(); reponerClases(); try { F.widgets(); } catch (e) {} }, 60); } }
   });
   const arrancarMO = () => mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   if (document.documentElement) arrancarMO();
@@ -291,6 +294,7 @@
       const vigentes = getComputedStyle(tg, a.effect.pseudoElement || null).animationName.split(',').map(x => x.trim());
       if (a.playState === 'paused' && vigentes.includes(a.animationName)) a.play(); else if (!vigentes.includes(a.animationName)) a.cancel(); } catch (e) {} });
     cargando = false; F.listo = true; marca('listo');
+    try { F.widgets(); } catch (e) { console.warn('FIEL widgets', e); }
     try { window.ScrollTrigger && ScrollTrigger.refresh(); } catch (e) {}
     window.dispatchEvent(new Event('fiel-listo'));
   };
@@ -304,6 +308,91 @@
     };
     tic();
   };
+  // ---- 8. widgets conectados (isla v5, ronda 5: I13 + I10/I15) ----
+  // GHL suma filas que la fuente no tiene: el calendario/formulario conectado (.fz-widget-fila, D1) o el formulario en la
+  // columna de la maqueta (.fz-d7, D7). Dos arreglos medidos por INVESTIGACIÓN que van en la isla porque dependen del alto
+  // del widget, que se conoce recién cuando el widget carga (ResizeObserver):
+  //  a) I13 · placa partida: ronda8.js pone en cada .s-consulta una .r8-placa (degradé azul, position:absolute;inset:0). Si
+  //     la sección lleva un widget, la placa se estira con ella y el fondo bajo los textos queda más claro (cuidadores P3:
+  //     fondo Δ26, 3,95:1 contra 5,44:1). Se parte en dos copias del alto de la FUENTE (alto sección − alto del widget):
+  //     la de arriba recortada hasta donde empieza el widget, la de abajo corrida el alto del widget y recortada desde ahí.
+  //     La copia de abajo copia --r8-s/--r8-rad de la original (las anima ronda8.js con el scroll); con transform-origin
+  //     50% 0 en cada copia el corrimiento del scale es el mismo que en la fuente.
+  //  b) I10/I15 · fase subpíxel: el widget mide con decimales distintos que lo que reemplaza, y todo lo de abajo queda con
+  //     otra parte decimal → el texto se rasteriza distinto (P1 0,45–3,25 %). Por cada bloque con widget se suma a su
+  //     margin-bottom lo justo (0–1 px) para que su borde de abajo tenga el MISMO decimal que en la fuente. El decimal de la
+  //     fuente lo mide fiel/runtime/fase.py (reducido, por ancho exacto: 1920/768/390) y viaja en D.fase; a otro ancho no
+  //     se toca nada (la fuente es fluida: no hay un decimal válido para todos los anchos).
+  // En la fuente no corre (no hay isla ni widgets): la fuente contra sí misma no cambia.
+  {
+    const FASE = D.fase || null;
+    const bloques = () => [...document.querySelectorAll('.c-section')].filter(e => !e.parentElement.closest('.c-section'));
+    const bloqueDe = el => { let s = el.closest('.c-section'), p; while (s && (p = s.parentElement && s.parentElement.closest('.c-section'))) s = p; return s; };
+    const widgets = () => [...document.querySelectorAll('#preview-container .fz-widget-fila, #preview-container .fz-d7')];
+    const placas = new WeakMap(), vistos = new WeakSet();
+    let ro = null, pend = false;
+    const imp = (el, k, v) => el.style.setProperty(k, v, 'important');
+    const partir = () => {
+      for (const w of document.querySelectorAll('#preview-container .fz-widget-fila')) {
+        let host = w.parentElement;
+        while (host && !host.querySelector(':scope > .r8-placa:not(.fiel-placa-b)')) host = host.parentElement;
+        if (!host || !host.closest('#preview-container')) continue;
+        const A = host.querySelector(':scope > .r8-placa:not(.fiel-placa-b)');
+        let st = placas.get(host);
+        if (!st || st.A !== A || !st.B.isConnected) {
+          if (st && st.B.isConnected) st.B.remove();
+          const B = A.cloneNode(true); B.classList.add('fiel-placa-b'); A.after(B);
+          st = { A, B }; placas.set(host, st);
+          const copiar = () => { for (const k of ['--r8-s', '--r8-rad']) { const v = A.style.getPropertyValue(k); if (B.style.getPropertyValue(k) !== v) B.style.setProperty(k, v); } };
+          new MutationObserver(copiar).observe(A, { attributes: true, attributeFilter: ['style'] }); copiar();
+          marca('placa partida en ' + ((bloqueDe(host) || host).id || '?'));
+        }
+        const S = NAT.gBCR.call(host), W = NAT.gBCR.call(w);
+        const hw = W.height, wt = W.top - S.top, hs = S.height - hw;
+        if (!(hw > 0 && hs > 0 && wt >= 0)) continue;
+        for (const [e, top, clip] of [[st.A, 0, `inset(0px 0px ${(hs - wt).toFixed(3)}px 0px)`], [st.B, hw, `inset(${wt.toFixed(3)}px 0px 0px 0px)`]]) {
+          imp(e, 'bottom', 'auto'); imp(e, 'height', hs.toFixed(3) + 'px'); imp(e, 'top', top.toFixed(3) + 'px'); imp(e, 'clip-path', clip);
+        }
+        F.placa = { hw: +hw.toFixed(3), wt: +wt.toFixed(3), hs: +hs.toFixed(3) };
+      }
+    };
+    const frac = x => x - Math.floor(x);
+    const fase = () => {
+      const lista = FASE && FASE[String(innerWidth)];
+      const secs = [...new Set(widgets().map(bloqueDe).filter(Boolean))];
+      for (const s of secs) if (s.dataset.fielFase) { s.style.removeProperty('margin-bottom'); delete s.dataset.fielFase; }
+      if (!lista) return;
+      const todos = bloques();
+      secs.sort((a, b) => todos.indexOf(a) - todos.indexOf(b));
+      F.fase = [];
+      for (const s of secs) {
+        const i = todos.indexOf(s);
+        const ok = x => !!x && x[0].split(' ').every(c => s.classList.contains(c));
+        let src = ok(lista[i]) ? lista[i] : null;
+        if (!src) {   // por clases y orden, si GHL tiene otro número de bloques que la fuente
+          const cand = lista.filter(ok);
+          const mios = cand.length ? todos.filter(x => cand[0][0].split(' ').every(c => x.classList.contains(c))) : [];
+          src = cand[mios.indexOf(s)] || null;
+        }
+        if (!src || src[2] === null || getComputedStyle(s).transform !== 'none') { F.fase.push([s.id, 'sin dato']); continue; }
+        const abajo = NAT.gBCR.call(s).bottom + scrollY;
+        // en 1/64 px (la unidad del layout de Chromium: un margen de .203 se trunca a 12/64 y queda corrido 1/64, medido)
+        const k = ((Math.round(src[2] * 64) - Math.round(frac(abajo) * 64)) % 64 + 64) % 64, m = k / 64;
+        if (!k) { F.fase.push([s.id, 0]); continue; }
+        const mb = parseFloat(getComputedStyle(s).marginBottom) || 0;
+        imp(s, 'margin-bottom', (mb + m).toFixed(6) + 'px'); s.dataset.fielFase = m.toFixed(6);
+        F.fase.push([s.id, +m.toFixed(3)]);
+      }
+    };
+    const todo = () => { pend = false; try { partir(); } catch (e) { console.warn('FIEL placa', e); } try { fase(); } catch (e) { console.warn('FIEL fase', e); } };
+    F.widgets = () => {
+      const ws = widgets(); if (!ws.length) return;
+      if (!ro) ro = new ResizeObserver(() => { if (!pend) { pend = true; requestAnimationFrame(todo); } });
+      for (const el of [document.getElementById('preview-container') || document.body, ...ws, ...ws.map(bloqueDe)]) if (el && !vistos.has(el)) { vistos.add(el); ro.observe(el); }
+      todo();
+    };
+  }
+
   if (document.readyState === 'loading') ael.call(document, 'DOMContentLoaded', () => { restaurar(); esperar(); }); else esperar();
   marca('isla');
 })();

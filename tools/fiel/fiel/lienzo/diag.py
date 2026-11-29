@@ -1,5 +1,5 @@
 """LIENZO · diagnóstico: para cada texto pedido, cadena de estilos computados (elemento + 4 ancestros) en la FUENTE
-servida a un ancho y en el LIENZO del editor (7LNvaedf, preset). Solo lectura.
+servida a un ancho y en el LIENZO del editor (<ORQ>, preset). Solo lectura.
 
   PYTHONUTF8=1 uv run -q --with playwright python fiel/lienzo/diag.py <pagina> <preset desktop|tablet|mobile> "texto1" "texto2" ...
 """

@@ -143,7 +143,18 @@ JS_EXTRAER = r"""(() => {
      bandaEl.push(el); bandas.push({b:i, tipo, id, fila: el.className.toString().slice(0,80), propia: el.classList.contains('fz-widget-fila'),
         y0: Math.round((r.top+scrollY-bx[1]-mt)*10)/10, y1: Math.round((r.bottom+scrollY-bx[1]+mb)*10)/10,
         x0: Math.round((r.left+scrollX-bx[0])*10)/10, x1: Math.round((r.right+scrollX-bx[0])*10)/10,
-        caja: (wbox||el).getBoundingClientRect ? [Math.round((wbox||el).getBoundingClientRect().width), Math.round((wbox||el).getBoundingClientRect().height)] : null}); };
+        caja: (wbox||el).getBoundingClientRect ? [Math.round((wbox||el).getBoundingClientRect().width), Math.round((wbox||el).getBoundingClientRect().height)] : null,
+        k: el.classList.contains('fz-widget-fila') ? sangria(el, B[i], r.top) : 0}); };
+  // I16 (ronda 5): sangría de la sombra (box-shadow no inset) de un elemento del bloque que termina justo en el borde de arriba
+  // de la fila del widget: en la fuente esa sangría cae sobre el fondo; en GHL sobre el borde del widget. El corte D1 se corre k px.
+  function sangria(fila, blq, top) { let k = 0;
+    for (const e of blq.querySelectorAll('*')) { if (fila.contains(e) || e.contains(fila)) continue;
+      const bs = getComputedStyle(e).boxShadow; if (!bs || bs === 'none') continue;
+      const rb = e.getBoundingClientRect(); if (Math.abs(rb.bottom - top) > 1.5 || rb.width < 1) continue;
+      for (const sh of bs.split(/,(?![^(]*\))/)) { if (/inset/.test(sh)) continue;
+        const n = (sh.replace(/rgba?\([^)]*\)/g, '').match(/-?[\d.]+px/g) || []).map(parseFloat);
+        if (n.length < 2) continue; const v = (n[1] || 0) + (n[2] || 0) + (n[3] || 0); if (v > k) k = v; } }
+    return k > 0 ? Math.ceil(k) + 2 : 0; }
   document.querySelectorAll('.c-calendar .fz-widget, .c-form .fz-widget').forEach(w => {
      const wr = w.closest('.c-calendar, .c-form');
      addB(w.closest('.fz-widget-fila') || wr, wr.classList.contains('c-calendar') ? 'calendario' : 'formulario', wr.id || '', wr); });
@@ -526,11 +537,14 @@ def d1_cortes(A, B, permitidos):
                 cortes[w['b']] = c7; continue
         a = (ma[0]['y0'], ma[0]['y1']) if ma and not mb else None   # si GHL conserva la maqueta, el widget es un agregado puro
         hb, ha = w['y1'] - w['y0'], (a[1] - a[0]) if a else 0
-        cortes[w['b']] = {'a': a, 'b': (w['y0'], w['y1']), 'd': round(hb - ha, 1), 'id': w['id'], 'tipo': w['tipo'],
+        hbl = B['bloques'][w['b']]['box'][3]
+        k = max(0, min(w.get('k') or 0, hbl - w['y1'])) if w.get('propia') else 0   # I16: corte corrido k px (sangría de sombra)
+        cortes[w['b']] = {'a': a, 'b': (w['y0'], w['y1']), 'k': k, 'd': round(hb - ha, 1), 'id': w['id'], 'tipo': w['tipo'],
                           'info': f"widget conectado (D1): bloque {w['b']} {w['tipo']} {w['id']} caja {w['caja'][0]}×{w['caja'][1]} px, "
                                   f"fila {round(hb)} px{' (fila propia)' if w['propia'] else ' (SIN fila propia)'}"
                                   + (f", reemplaza la maqueta de la fuente ({round(ha)} px)" if a else (', GHL conserva además la maqueta de la fuente' if mb else ', sin contraparte en la fuente'))
-                                  + f"; corrimiento corregido debajo: {round(hb - ha, 1)} px"}
+                                  + f"; corrimiento corregido debajo: {round(hb - ha, 1)} px"
+                                  + (f"; corte corrido {k} px por la sombra de arriba (I16)" if k else '')}
     return cortes, ajenos
 
 
@@ -618,7 +632,8 @@ def p1(A, B, ia, ib, dirx, ancho, guardar_dif, cortes=None):
         c = cortes.get(i)
         hfa, hfb = ba['box'][3], bb['box'][3]
         if c:  # D1: se quitan las filas del widget (y de la maqueta en la fuente) y se compara lo de arriba y lo de abajo pegados
-            cb = d1_quitar_filas(cb, *c['b']); hfb -= (c['b'][1] - c['b'][0])
+            k = c.get('k') or 0
+            cb = d1_quitar_filas(cb, c['b'][0] + k, c['b'][1] + k); hfb -= (c['b'][1] - c['b'][0])
             if c['a']: ca = d1_quitar_filas(ca, *c['a']); hfa -= (c['a'][1] - c['a'][0])
         h, w = min(ca.shape[0], cb.shape[0]), min(ca.shape[1], cb.shape[1])
         if h < 2 or w < 2:
