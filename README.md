@@ -18,7 +18,7 @@ Donde la skill dice `<expediente local>/…` habla de la carpeta de trabajo del 
 ## Cómo se usa
 1. Copiá `SKILL.md`, `references/`, `scripts/` y `templates/` a la carpeta de skills de tu agente como `gohighlevel-pages/`. El agente la carga cuando el pedido es «una página que tiene que quedar editable en GHL».
 2. Abrí un Chromium con `--remote-debugging-port=9333` y un perfil propio, y logueate vos en GHL ahí. Los scripts usan esa pestaña (variable `CDP_URL` si usás otro puerto). Nunca se pasan contraseñas por chat ni se guardan tokens en archivos.
-3. Para la ruta FIEL seguí [tools/fiel/README.md](tools/fiel/README.md): los ids de tu subcuenta van en `tools/fiel/paginas.json` (copia de `paginas.ejemplo.json`, ignorado por git). En el código y en la skill los ids son placeholders (`LOCATION_ID`, `PAGE_ID`, `FORM_ID`, `ORQ_PAGE_ID`).
+3. Para la ruta FIEL seguí [tools/fiel/README.md](tools/fiel/README.md): los ids de tu subcuenta van en `paginas.json` dentro de `tools/fiel/` (copia de `tools/fiel/paginas.ejemplo.json`, ignorado por git). En el código y en la skill los ids son placeholders (`LOCATION_ID`, `PAGE_ID`, `FORM_ID`, `ORQ_PAGE_ID`).
 4. Nunca se publica solo: los scripts guardan borradores. Publicar, activar workflows o mandar mensajes de prueba necesita una autorización aparte.
 
 ## Antes de cada push

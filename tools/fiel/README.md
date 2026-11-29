@@ -34,7 +34,7 @@ Variables de entorno (todas con valor por defecto, ver `comun/caso.py`):
 | variable | por defecto | para qué |
 |---|---|---|
 | `FIEL_SITIO` | carpeta padre de `tools/fiel` | carpeta del sitio fuente (se sirve con `http.server` para medir) |
-| `FIEL_PAGINAS` | `tools/fiel/paginas.json` | otro json de caso |
+| `FIEL_PAGINAS` | `paginas.json` en la raíz de trabajo | otro json de caso |
 | `FIEL_SCRATCH` | `<tmp>/fiel` | temporales y logs (`comp/`, `mov/`, `lienzo/`) |
 | `FIEL_ORQ`, `FIEL_ORQ_LIENZO` | `orq`, `orq_lienzo` del json | página de prueba donde se guarda sin tocar las reales |
 | `GHL_APP`, `GHL_LOCATION_ID`, `GHL_SITE_ID` | `app`, `location_id`, `site_id` del json | dominio de la app (marca blanca), subcuenta y sitio |
