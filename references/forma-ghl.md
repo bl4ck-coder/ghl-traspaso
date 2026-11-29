@@ -1,6 +1,6 @@
 # GHL shape (route B: native skeleton + class hooks + small code islands)
 
-Chosen by Nacho on 24/11 («vamos B»). Principle: do not translate arbitrary HTML. Build the page **in GHL's shape from the start**, so that moving it into Sites is close to 1:1 and the client edits every text, image and button natively. Evidence: `base-2026-11-18/39-traductor-ghl/INFORME.md` (measured on 11 GHL-built Sites pages, the ADICIO page GHL publishes, and the public builder bundle) and `references/builder-facts.md`.
+Chosen by Nacho on 24/11 («vamos B»). Principle: do not translate arbitrary HTML. Build the page **in GHL's shape from the start**, so that moving it into Sites is close to 1:1 and the client edits every text, image and button natively. Evidence: `<expediente local>/39-traductor-ghl/INFORME.md` (measured on 11 GHL-built Sites pages, the ADICIO page GHL publishes, and the public builder bundle) and `references/builder-facts.md`.
 
 Check a page with `scripts/revisar_forma_ghl.py PAGE.html [css ...]` (exit 1 = errors). Rule ids below match its output.
 
@@ -49,9 +49,9 @@ Colours: put the palette in Global Custom Colors (two-way synced); GHL ships it 
 1. Double anchor: after the page exists in GHL, read its published HTML and write a map `class → GHL element id` into the site CSS/JS as a second selector (`.anim-x h1, #heading-XXXX h1`). Editing text keeps the id (the editor tracks `elementId`); duplicating an element probably changes it.
 2. Third: `manifiesto.json` (section, type, order, expected text). If neither class nor id is found, the layer finds the element by position and logs it.
 3. Fail safe: a block whose hook is missing stays static and visible (R10), never broken.
-4. Re-run the checks on the published URL after every client edit round: `31-adicio-home-ghl/C/comparar.py` and `verificar_seo.py`.
+4. Re-run the checks on the published URL after every client edit round: `<expediente local>/31-adicio-home-ghl/C/comparar.py` and `verificar_seo.py`.
 
-## Worked example: ADICIO home (`31-adicio-home-ghl/sitio/importar.html` + `estilos.css`, 24/11)
+## Worked example: ADICIO home (`<expediente local>/31-adicio-home-ghl/sitio/importar.html` + `estilos.css`, 24/11)
 `revisar_forma_ghl.py` gave 1 error and 7 warnings:
 - R1: 5 marks inside text — a classed link around «Daniel Liboreiro» and the four classed «+»/«%» suffixes in the figures (they would be lost on the first edit);
 - R4: 31 grid rules (3 with spanning cells) and 5 absolute elements;
@@ -61,6 +61,7 @@ Colours: put the palette in Global Custom Colors (two-way synced); GHL ships it 
 The page was built before route B. Reshape it with this list before moving it.
 
 ## ADICIO pilot: verification limits
-- Two sections / 34 elements: generated `sectionStyles` was empty; the editor save generated styles for both sections. That proved the native tree could be saved and styled, not visual or motion parity (`40-adicio-ghl-api/ESTADO.md`, E40-02).
+- Two sections / 34 elements: generated `sectionStyles` was empty; the editor save generated styles for both sections. That proved the native tree could be saved and styled, not visual or motion parity (`<expediente local>/40-adicio-ghl-api/ESTADO.md`, E40-02).
 - Reuse `C/comparar.py` as a baseline, not as the final gate: it uses one desktop width and fuzzy copy matching. For programmatic transfers compare by source-to-GHL ID map where available, verify actual loaded fonts and anchors, and test each width and animation separately. Normalize equivalent family-name casing in reports; the computed family name alone does not show the font actually loaded.
-- Still unverified: a text edit → save → reopen retains classes and behavior on ADICIO; duplicate ID behavior; Custom Code size limit. The map is an image with a static fallback, but its interactive code also looks for `[data-zona]` and `.zona-nombre`; adapt those hooks to the actual GHL markup and test mouse, touch and keyboard. CORS on other media is not proof the final map URL works.
+- A reversible edit of a native Blog H2 survived reopening with its animation class and schema intact. Blur the field and let the editor commit before saving; clicking Save as the field blurs can persist the previous value. Verify both the temporary text and the restored original in a fresh preview and the reopened editor. Repeat by representative element type before assuming parity for other widgets. Duplicate ID behavior and the Custom Code size limit remain unverified.
+- The map uses a native image with a static fallback. Adapt interactive hooks such as `[data-zona]` and `.zona-nombre` to the actual GHL markup; test mouse, touch and keyboard. CORS on other media is not proof the final map URL works.

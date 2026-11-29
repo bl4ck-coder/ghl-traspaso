@@ -1,6 +1,6 @@
 # What public GHL repos already solved (survey 24/11/2026)
 
-Full detail with repo, path, line and quote: `mirror-brain/01-Projects/Hermes/base-2026-11-18/38-repos-ghl/SINTESIS.md` and `informes/grupo-*.json`. Read it before re-investigating any of these.
+Full detail with repo, path, line and quote: `<expediente local>/38-repos-ghl/SINTESIS.md` and `informes/grupo-*.json`. Read it before re-investigating any of these.
 
 ## Safe to use (official API or native feature)
 - Media upload: `POST /medias/upload-file?locationId=` multipart with a Private Integration Token (elitedcs, ghl-agent-field-guide).

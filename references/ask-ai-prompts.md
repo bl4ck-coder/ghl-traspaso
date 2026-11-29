@@ -1,6 +1,6 @@
 # Prompts for Ask AI → Build (import from image into Sites)
 
-Tool: `31-adicio-home-ghl/para-ghl-imagen/armar_prompts.py` (run with `uv run -q --with beautifulsoup4`). It reads the page's `importar.html` and writes one message per section (`prompts/NN-*.txt` + `PROMPTS-ASK-AI.md`). Reuse it for any page: change `GRUPOS` (output name, screenshots to attach, section ids, layout/background line) and `BASE` (public URL of the media).
+Tool: `<expediente local>/31-adicio-home-ghl/para-ghl-imagen/armar_prompts.py` (run with `uv run -q --with beautifulsoup4`). It reads the page's `importar.html` and writes one message per section (`prompts/NN-*.txt` + `PROMPTS-ASK-AI.md`). Reuse it for any page: change `GRUPOS` (output name, screenshots to attach, section ids, layout/background line) and `BASE` (public URL of the media).
 
 ## Rules that go in every prompt (why)
 - Exact text between « », letter by letter; the screenshot is for design only. Why: the image model rewrites or summarises text it reads off a screenshot.
