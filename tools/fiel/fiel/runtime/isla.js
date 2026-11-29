@@ -14,7 +14,7 @@
    6. Restaura C3/C4 (clases fd--, fid--, fs--) como atributos, ids y custom properties, y lo repite si GHL cambia nodos.
    7. Cuando GHL terminó de hidratar (evento hydrationDone + 250 ms sin cambios), corre los scripts de la fuente en el
       orden en que los ejecuta el navegador en la fuente (clásicos del body, después defer y module en orden).
-   8. (v5) Widgets conectados: parte la .r8-placa de una consulta que tiene widget (I13) y pone la fase subpíxel de la
+   8. (v5/v6) Widgets conectados: parte la .r8-placa de una consulta que tiene widget (I13) y pone la fase subpíxel de la
       fuente debajo de cada bloque con widget (I10/I15, decimal medido por fiel/runtime/fase.py).
    No reescribe efectos: los scripts van tal cual (salvo las adaptaciones de ruta listadas en runtime-<pagina>.json). */
 (() => {
@@ -146,9 +146,21 @@
       const c = rango(el).getBoundingClientRect();
       return (c.width || c.height) ? c : null;
     };
+    // v6 (I16.2): una sección con fila de widget conectado (.fz-widget-fila, al final de la sección) es más alta que en la
+    // fuente; hilo.js usa ese alto (`B.h = H − y0 − 40`, capa de alto H, avance con min(alto, vh)) y dibujaba otra figura
+    // (gracias-cuidadores 12 formas contra 10, capa 1080 contra 360 a 1920). Mientras corren los scripts de la fuente, el
+    // alto de esa sección se devuelve sin las filas del widget (el top no cambia: la fila va al final).
+    const sinWidget = (el, b) => {
+      if (!el.matches || !el.matches('.c-section, section')) return b;
+      const fs = el.querySelectorAll('.fz-widget-fila'); if (!fs.length) return b;
+      let h = b.height; for (const f of fs) if (!f.parentElement.closest('.fz-widget-fila')) h -= gBCR.call(f).height;
+      return new DOMRect(b.x, b.y, b.width, Math.max(0, h));
+    };
     Element.prototype.getBoundingClientRect = function () {
       const b = gBCR.call(this);
-      if (!F.activo || b.width || b.height || !esContents(this)) return b;
+      if (!F.activo) return b;
+      if (b.width || b.height) return sinWidget(this, b);
+      if (!esContents(this)) return b;
       return cajaDe(this) || b;
     };
     Element.prototype.getClientRects = function () {
