@@ -94,6 +94,8 @@ const LIENZO = `(async () => {
     for (const e of pv.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,strong,em,button,label,small,div')) {
       const directo = [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()); if (!directo) continue;
       const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;
+      // R5 (L07): igual que visible() de fiel.py en la fuente: sin visibility:hidden y con texto visible
+      if ((e.checkVisibility && !e.checkVisibility({visibilityProperty: true})) || !norm(e.innerText)) continue;
       const b = secs.findIndex(s => s.contains(e)); if (b < 0) continue;
       const c = caja(e);
       textos.push({k: norm(e.innerText).slice(0,200), tag: e.tagName, b, box: [c[0]-bc[b][0], c[1]-bc[b][1], c[2], c[3]],
