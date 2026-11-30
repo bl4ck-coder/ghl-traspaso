@@ -8,7 +8,7 @@ Full detail with repo, path, line and quote: `<expediente local>/38-repos-ghl/SI
 - llms.txt: zeon-studio/ghl-llmstxt-generator uploads to Media and adds a 301 via the official redirects API.
 - Loader without flash: InvokableApp/shark-pages holds the block at opacity 0 until its CSS lands (3 s fallback).
 - Start on `hydrationDone` + 2 s fallback + run-once guard; scope styles under `#ghl-page` with `:where()` resets; use `clientWidth`, not `100vw` (yashcoga/html-to-ghl).
-- Builder preview does not substitute Custom Values: verify on the published URL.
+- Builder preview does not substitute Custom Values: verify on the published URL [reportado, `<expediente local>/38-repos-ghl/SINTESIS.md:19` P14; not measured by us].
 
 ## Internal API only (same ToS risk as a custom MCP)
 - Native editable pages from code: NickBhai-GH/ghl-internal-api (MIT) and hanifmalik1436/CMO2 build sections→rows→columns→elements and save with `/funnels/builder/autosave`.
@@ -17,7 +17,7 @@ Full detail with repo, path, line and quote: `<expediente local>/38-repos-ghl/SI
 - Full width needs `max-width:1170px` rewritten in the compiled `section.general.sectionStyles`; the toggle alone changes nothing.
 - Saving onto a page that already has content may never become the visible version; create a new step, retry, and re-read every write. Re-mint ids when copying sections.
 - Custom Class lands in `extra.customClass.value`; element ids are random on creation.
-- Cloudflare 1010 without UA + `sec-ch-ua` + Referer + Origin; autosave wants `Origin: page-builder.leadconnectorhq.com`.
+- Cloudflare 1010 without UA + `sec-ch-ua` + Referer + Origin; autosave wants `Origin: page-builder.leadconnectorhq.com` [reportado, `<expediente local>/38-repos-ghl/informes/grupo-1.md`; not tested by us: our `tools/fiel/comun/api.cjs` sidesteps it by calling `fetch` from inside an open builder tab, so the browser sends its own headers].
 
 ## Ban risk (checked 24/11/2026)
 - No public report found of an account suspended for automating the page builder. Reported suspensions are messaging/spam, billing, Twilio/A2P and Meta.

@@ -16,7 +16,7 @@ Use when a page migration needs every visual asset (img, CSS `url()`, SVG, video
 - One file per call into the media tab's `#file-upload-input` (`DOM.setFileInputFiles`), 3 s apart. Re-check the library first: re-uploading creates `-2` / `(2)`.
 - **webm and fonts (woff2/ttf) upload fine but the upload response with the URL is not captured** → `urls:[]`. Do not retry (that duplicates). Read the URL from the library listing and verify sha256.
 - The library listing (`/medias/files` responses) returns nothing from a background tab: start `Page.startScreencast` + `Emulation.setFocusEmulationEnabled` before navigating.
-- Font URLs come back with the file name **lowercased**. CDN serves `font/woff2` / `font/ttf` with `access-control-allow-origin: *`, so `@font-face` from a GHL page works.
+- Font URLs come back with the file name **lowercased**. CDN serves `font/woff2` / `font/ttf` with `access-control-allow-origin: *`, so `@font-face` from a GHL page works [probado, `<expediente local>/41-adicio-sitio/pasaje-ghl/BITACORA.md` §75: 2 fonts + 21 videos sha256-checked, manifest 80/80; file name lowercased as in `<expediente local>/fiel/activos/MANIFIESTO.json` (`BricolageGrotesque-…` → `pruba-bricolagegrotesque-…`)].
 
 ## Fonts decision
 - Measure before choosing: same long text (accents, digits, signs) in each weight × size, local `@font-face` vs Google Fonts link, compare `getBoundingClientRect().width` and a 1:1 pixel diff. ADICIO: 24 combos, 0.00 px, 0 % pixels → local files = Google; host them in GHL and drop the external link.

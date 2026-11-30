@@ -25,9 +25,9 @@ Colours: put the palette in Global Custom Colors (two-way synced); GHL ships it 
 ## Rules
 - **R1 · No markup inside text** [probado, builder bundle]. The text editor (TipTap) keeps only link href/target/rel, heading level, span colour/font/size, alignment and basic marks. Any `class`, `id` or `data-*` inside a headline or paragraph has no schema slot; 0 of 817 GHL texts carry one. It survives publishing, then vanishes the first time someone edits that block. Fix: put the class on the element; split words/letters with JS at runtime on the published text; a styled suffix («20**+**») is a separate element or a CSS `::after` by class.
 - **R2 · `anim-*` hooks on elements only.** Custom Class lives in `extra.customClass.value`, outside the text, and survives edits (421 elements on GHL's own pages use it). It lands on the `.text-output` div for texts (inside: `<div><h1>`), on the outer wrapper for rows/columns. The layer selects `.anim-x h1, .anim-x p`, never `.anim-x` alone for text.
-- **R3 · Anchors are actions** [probado]. GHL buttons have no `href="#…"`; they use `scroll-to-element` with the section id. List every in-page anchor in the manifest with the section id to set.
-- **R4 · Rows and columns, not grid** [probado]. Only % columns inside rows. Spanning cells, overlaps (a card over the hero photo) and `position:absolute` elements have no field: redesign as row/columns, or keep as CSS by class, or make a small island.
-- **R5 · Three width bands** (≤767, 768–1024, ≥1025) [probado]. Anything editable follows those; extra breakpoints and `clamp()` live only in site CSS by class and are lost if the client changes the field.
+- **R3 · Anchors are actions** [probado 24/11, `<expediente local>/39-traductor-ghl/INFORME.md:83`]. GHL buttons have no `href="#…"`; they use `scroll-to-element` with the section id. List every in-page anchor in the manifest with the section id to set.
+- **R4 · Rows and columns, not grid** [probado 24/11, `<expediente local>/39-traductor-ghl/INFORME.md:34`, 1170 px rows]. Only % columns inside rows. Spanning cells, overlaps (a card over the hero photo) and `position:absolute` elements have no field: redesign as row/columns, or keep as CSS by class, or make a small island.
+- **R5 · Three width bands** (≤767, 768–1024, ≥1025) [probado 24/11, `<expediente local>/39-traductor-ghl/INFORME.md:9` — 283/25/98 rules]. Anything editable follows those; extra breakpoints and `clamp()` live only in site CSS by class and are lost if the client changes the field.
 - **R6 · No semantic tags.** GHL publishes only `div` (0 header/nav/main/section/footer/article). What weighs for SEO survives: H1–H6, alt, real text, links. FAQ → FAQ element.
 - **R7 · Images paint without scrolling.** No `loading="lazy"` or `decoding="async"` (a capture or a vision import leaves them blank). Every image has `alt`; decorative ones `alt=""`.
 - **R8 · Exactly one H1, no skipped levels.**
@@ -43,7 +43,7 @@ Colours: put the palette in Global Custom Colors (two-way synced); GHL ships it 
 - Native GHL animation (animate.css via `data-animation-class`) stays empty on any element the layer animates.
 - `files.leadconnectorhq.com` answers `access-control-allow-origin: *`, so the layer can `fetch` an SVG uploaded to Media and animate its paths.
 - Honour `prefers-reduced-motion`; pause smooth scroll on `popup-opened`; animate the form box, not its iframe fields.
-- Scroll smoothness measured on GHL-published pages: p50 13.3 ms, p95 13.4 ms; long frames only on first load (160–200 ms).
+- Scroll smoothness measured on GHL-published pages: p50 13.3 ms, p95 13.4 ms; long frames only on first load (160–200 ms) [probado 24/11, `<expediente local>/39-traductor-ghl/INFORME.md:86`, conversation-ai + ADICIO].
 
 ## If a class goes missing (plan, untested)
 1. Double anchor: after the page exists in GHL, read its published HTML and write a map `class → GHL element id` into the site CSS/JS as a second selector (`.anim-x h1, #heading-XXXX h1`). Editing text keeps the id (the editor tracks `elementId`); duplicating an element probably changes it.
