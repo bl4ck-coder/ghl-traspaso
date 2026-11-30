@@ -40,3 +40,9 @@ A reveal that starts at `opacity:0` or off-place and waits for JS leaves the tex
 1. In the real editor (read-only, no Save), list which animations run in `#previewer` (`document.getAnimations()` filtered by node inside the canvas) and which nodes exist; compare with the per-type table.
 2. For every animation marked "goes": the editable box does not move between two frames (c), `elementFromPoint` on the editable text returns the text (b), the text is legible in its final state (a).
 3. Run P6 (canvas equals preview at rest) and P7 with those animations active.
+
+## Comparing the canvas with the preview (P6-plano, P6-scroll)
+- Compare the canvas against the preview **with page JS disabled** as well as at rest: anything the page JS builds (calendar days, counters, generated figures) is legitimately absent in the canvas. List what differs only from the JS-run preview as «static animations» for the motion owner, never as canvas failures [probado 30/11: ~120 false «missing text» on a page that already passed].
+- Icons and images that the canvas atoms redraw as `::before`/`::after` (the editor strips `<img>` from rich text) must be measured as pseudo-elements; a probe that only walks `img` reports them missing. Their box is estimated, so judge them on presence and colour, not on exact px.
+- Ghost scroll: a container that scrolls in the canvas is a failure only if it does not scroll in the preview at rest on the same axis with the same class (a source chart with `overflow-x:auto` on mobile stays). Containers with `overflow:hidden` that only the page JS would move are a risk list, not a failure [probado 30/11: two real drafts 0 at 1920/768/390, `overflow:auto` mutation fails at all three].
+- Calibrate any new canvas probe before trusting it: two openings of the same page give the noise (it was 0), a page already known to pass must PASS, a deliberate mutation must FAIL. A probe that fails the known-good page is broken until shown otherwise.
