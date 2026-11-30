@@ -977,7 +977,7 @@ def css_pagina(C, log):
         if ATOMOS_HOOK: lienzo.ATOMOS = at
         css = css + '\n' + lienzo.css_lienzo(C, anim, log)
     if at:
-        import atomos   # fiel/compilar/atomos.py (dueño LIENZO, L03): forma nativa de los átomos en el lienzo, todo bajo #previewer
+        atomos = cargar_atomos()   # fiel/compilar/atomos.py (dueño LIENZO, L03): forma nativa de los átomos en el lienzo, todo bajo #previewer
         css = css + '\n' + atomos.css_atomos(C, anim, log, sys.modules[__name__])
     return css, anim
 
@@ -990,6 +990,20 @@ ATOMOS_HOOK = False
 
 def atomos_en(nombre):
     return 'todas' in ATOMOS_PAGS or nombre in ATOMOS_PAGS
+
+
+def cargar_atomos():
+    """K33: ATOMOS_ARCHIVO=<ruta> fija la versión de atomos.py que entra a los borradores (LIENZO lo cambia en el lugar);
+    sin la variable, fiel/compilar/atomos.py."""
+    if 'atomos' in sys.modules: return sys.modules['atomos']
+    f = os.environ.get('ATOMOS_ARCHIVO')
+    if not f:
+        import atomos
+        return atomos
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('atomos', str(Path(f).resolve()))
+    m = importlib.util.module_from_spec(spec); sys.modules['atomos'] = m; spec.loader.exec_module(m)
+    return m
 
 
 # ============================================================== validación
