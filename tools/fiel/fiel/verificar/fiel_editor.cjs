@@ -53,13 +53,29 @@ async function cerrar(b) {
   for (const t of await mias()) if (t.id === PAGINA || !PAGINA) { await b.send('Target.closeTarget', {targetId: t.id}); log('cerrada mi pestaña', t.id); }
   PAGINA = null; await sleep(3000);
 }
+// R5: el guardado del editor puede fallar sin cambiar nada (modal «¡Error al crear la página!», TypeError en
+// getColorsFromElements). Espío fetch/XHR y console.error en el iframe y exijo un pedido de escritura sin error.
+const ESPIA = `(()=>{ if (window.__fvReqs) { window.__fvReqs.length=0; window.__fvErr.length=0; return 1; } window.__fvReqs=[]; window.__fvErr=[];
+  const f=window.fetch; window.fetch=function(u,o){ const m=((o&&o.method)||(u&&u.method)||'GET').toUpperCase(), url=String(u&&u.url||u).slice(0,160);
+    window.__fvReqs.push({m,url}); return f.apply(this,arguments).then(r=>{ window.__fvReqs.push({m,url,st:r.status}); return r; }); };
+  const op=XMLHttpRequest.prototype.open, sd=XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open=function(m,u){ this.__fv={m:String(m).toUpperCase(),url:String(u).slice(0,160)}; return op.apply(this,arguments); };
+  XMLHttpRequest.prototype.send=function(b){ const x=this.__fv||{}; window.__fvReqs.push(x); this.addEventListener('loadend',()=>window.__fvReqs.push(Object.assign({},x,{st:this.status}))); return sd.apply(this,arguments); };
+  const ce=console.error; console.error=function(){ try{ window.__fvErr.push([...arguments].map(a=>a&&a.stack?a.stack.slice(0,300):String(a).slice(0,300)).join(' | ')); }catch(e){} return ce.apply(this,arguments); };
+  return 1; })()`;
 async function guardarEditor(p) {
-  const reqs = [];
-  p.on && p.on(() => {});
-  const r = await p.evaluate(`(async()=>{const b=document.getElementById('pg-website-builder__btn--save'); if(!b) return 'sin botón'; b.click();
-     const t0=Date.now(); await new Promise(r=>setTimeout(r,8000)); return 'clic '+(Date.now()-t0)})()`);
-  log('guardar del editor:', r);
+  await p.evaluate(ESPIA);
+  const r = await p.evaluate(`(async()=>{const b=document.getElementById('pg-website-builder__btn--save'); if(!b) return {error:'sin botón'}; b.click();
+     await new Promise(r=>setTimeout(r,9000));
+     const modales=[...document.querySelectorAll('.n-modal, .n-dialog, [role=dialog], .n-message, .n-notification')].map(x=>x.innerText.trim().slice(0,160)).filter(Boolean);
+     const esc=(window.__fvReqs||[]).filter(q=>/^(POST|PUT|PATCH)$/.test(q.m) && /leadconnectorhq|msgsndr|firebase|googleapis/.test(q.url));
+     return {modales, escrituras: esc.slice(0,12), errores: (window.__fvErr||[]).slice(0,6)}})()`);
+  const malModal = (r.modales || []).some(m => /error/i.test(m));
+  const okEsc = (r.escrituras || []).some(q => q.st && q.st < 400);
+  r.ok = !r.error && !malModal && okEsc;
+  log('guardar del editor:', JSON.stringify(r).slice(0, 700));
   await sleep(4000);
+  return r;
 }
 
 const LIENZO = `(async () => {
@@ -83,9 +99,12 @@ const LIENZO = `(async () => {
       textos.push({k: norm(e.innerText).slice(0,200), tag: e.tagName, b, box: [c[0]-bc[b][0], c[1]-bc[b][1], c[2], c[3]],
         editable: !!e.closest('.ProseMirror, [contenteditable=true]'), enCodigo: !!e.closest('.c-custom-code')});
     }
-    const fuera = [...pv.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 2 && (r.right > R.right + 2 || r.left < R.left - 2) && !e.closest('[class*=overlay],[class*=toolbar]'); }).length;
+    const fueraEl = [...pv.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 2 && (r.right > R.right + 2 || r.left < R.left - 2) && !e.closest('[class*=overlay],[class*=toolbar]'); });
+    const fuera = fueraEl.length;
+    // R5 (L06): cuánto se sale (px) para compararlo con el desborde de la fuente al mismo ancho
+    const fuera_max = Math.round(Math.max(0, ...fueraEl.map(e => { const r = e.getBoundingClientRect(); return Math.max(r.right - R.right, R.left - r.left); })) * 10) / 10;
     out[d] = {ancho: Math.round(R.width), pill: (document.querySelector('#pg-website-builder__btn--device-width')||{}).innerText,
-      bloques: secs.map((s,i) => ({i, id: s.id, cls: s.className.toString().slice(0,120), box: bc[i]})), textos, fuera,
+      bloques: secs.map((s,i) => ({i, id: s.id, cls: s.className.toString().slice(0,120), box: bc[i]})), textos, fuera, fuera_max,
       islas: pv.querySelectorAll('.c-custom-code').length};
   }
   document.getElementById('pg-website-builder__btn--desktop').click(); await sleep(1500);
@@ -150,10 +169,10 @@ async function preview() {
     let p = await abrir(b);
     res.lienzo = 'lienzo-inicial.json'; await lienzo(b, p, 'inicial');
     if (!flags.includes('--sin-p7')) {
-      await guardarEditor(p); p.close(); await cerrar(b);
+      const g7 = await guardarEditor(p); p.close(); await cerrar(b);
       for (let i = 0; i < 4; i++) { await sleep(5000); }
       const d7 = await api.leer(t, ID); save('p7-despues.json', d7); log('P7 releído v', d7.version);
-      res.pasos.p7 = {version_antes: antes.version, version_despues: d7.version};
+      res.pasos.p7 = {version_antes: antes.version, version_despues: d7.version, guardar: g7};
     } else { p.close(); await cerrar(b); }
     if (!flags.includes('--sin-p6')) {
       const base = await api.leer(t, ID); save('p6-base.json', base);
@@ -162,7 +181,7 @@ async function preview() {
       res.pasos.p6 = {elegidos: el};
       if (!el.h1 || !el.p) throw Error('P6: no encontré H1 y párrafo editables en el lienzo');
       await editar(p, el.h1.sel, MARCA); await editar(p, el.p.sel, MARCA);
-      await guardarEditor(p); p.close(); await cerrar(b); await sleep(15000);
+      res.pasos.p6.guardar = await guardarEditor(p); p.close(); await cerrar(b); await sleep(15000);
       const ed = await api.leer(t, ID); save('p6-editado.json', ed);
       let html = ''; for (let i = 0; i < 6 && !(html.split('FVEDIT').length >= 3); i++) { await sleep(10000); html = await preview(); }
       fs.writeFileSync(path.join(OUT, 'p6-preview.html'), html);
