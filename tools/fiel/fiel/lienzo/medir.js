@@ -9,7 +9,8 @@
     const caja = e => { const r = e.getBoundingClientRect(); return [r.left - R.left, r.top - R.top, r.width, r.height].map(v => Math.round(v * 10) / 10); };
     const bc = secs.map(caja);
     const textos = [];
-    for (const e of pv.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,strong,em,button,label,small,div')) {
+    for (const e of pv.querySelectorAll('*')) {  // R5: cualquier elemento con texto directo, como fiel.py en la fuente (u/s/mark/code/sup/sub de TipTap incluidos)
+      if (['SCRIPT','STYLE','NOSCRIPT','TEMPLATE','OPTION','TITLE'].includes(e.tagName) || e.closest('svg')) continue;
       const directo = [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()); if (!directo) continue;
       if (e.closest('.ui, .ui-element, style')) continue;
       const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;

@@ -343,16 +343,6 @@ class Compilador:
         return r
 
     def hoja(self, e, path, els):
-        x = self._hoja(e, path, els)
-        if ATOMOS_HOOK and atomos_en(self.nombre):   # L03 (solo como programa: compilar_a.py agrega atomos.py por su cuenta)
-            cc = x.get('extra', {}).get('customClass', {}).get('value') or []
-            reg = self.__dict__.setdefault('atomos_reg', [])
-            if 'fz-atomo' in cc: reg.append((x['id'], e, False))
-            elif 'fz-uno' in cc and e.name in ('ul', 'ol'): reg.append((x['id'], e, True))
-            elif 'fz-uno' in cc and e.get('class'): reg.append((x['id'], e, 'caja'))
-        return x
-
-    def _hoja(self, e, path, els):
         t = tipo(e)
         if t not in ('img', 'texto'):
             # v1d · atomo: los nodos de adentro de átomos/svg llevan sus marcas de posición de la fuente (son hermanos reales
@@ -971,21 +961,24 @@ def css_pagina(C, log):
     css = (FUENTES + PUENTES.replace('{P}', PFX) + '\n'.join(extra) + '\n' + '\n'.join(partes_p)
            + '\n/* ===== FIEL · lienzo del editor: @media de la fuente como @container lienzo ===== */\n'
            + '\n'.join(x for x in partes_l if x.strip()))
-    at = ATOMOS_HOOK and atomos_en(C.nombre)
     if LIENZO_PY:
         import lienzo   # fiel/compilar/lienzo.py (dueño LIENZO, D4): todo bajo #previewer, la preview no cambia (L02.3)
-        if ATOMOS_HOOK: lienzo.ATOMOS = at
         css = css + '\n' + lienzo.css_lienzo(C, anim, log)
-    if at:
-        atomos = cargar_atomos()   # fiel/compilar/atomos.py (dueño LIENZO, L03): forma nativa de los átomos en el lienzo, todo bajo #previewer
-        css = css + '\n' + atomos.css_atomos(C, anim, log, sys.modules[__name__])
     return css, anim
 
 
-# L03 · átomos del lienzo: ATOMOS_PY = páginas (coma), 'todas' o '' (apagado). Solo cuando corre como programa
-# (pasar.sh/orq.sh/repaso.sh); fiel/lienzo/compilar_a.py importa este módulo y agrega atomos.py por su cuenta.
-ATOMOS_PAGS = set(x for x in os.environ.get('ATOMOS_PY', 'gracias-gestion,gracias-cuidadores,gracias-adaptacion,gracias-kit').split(',') if x)
-ATOMOS_HOOK = False
+# Átomos del lienzo (dueño LIENZO, `fiel/compilar/atomos.py`): el gancho es `atomos.enganchar(compilar, activo, piezas)`
+# (L05, el mismo que usa fiel/lienzo/compilar_a.py). ATOMOS_PY = páginas (coma), 'todas' o '' (apagado); PIEZAS=0 apaga
+# las piezas D13 (raya transparente / <mark fz-mk> / <blockquote fz-bq>, que SÍ cambian el HTML de la preview).
+# Solo cuando corre como programa (pasar.sh/orq.sh/repaso.sh o el atajo compilar_r3.py): `enganchar_atomos()`.
+ATOMOS_DEF = ('gracias-gestion,gracias-cuidadores,gracias-adaptacion,gracias-kit,'   # L04 (familia gracias)
+              'termometro,tensiometro,oximetro,reloj-sos')                          # L05 (familia fichas, A7d)
+ATOMOS_PAGS = set(x for x in os.environ.get('ATOMOS_PY', ATOMOS_DEF).split(',') if x)
+
+
+def enganchar_atomos():
+    if not ATOMOS_PAGS: return
+    cargar_atomos().enganchar(sys.modules[__name__], activo=atomos_en, piezas=os.environ.get('PIEZAS', '1') == '1')
 
 
 def atomos_en(nombre):
@@ -1128,5 +1121,5 @@ def main():
 
 if __name__ == '__main__':
     sys.modules.setdefault('compilar', sys.modules[__name__])   # lienzo.py/atomos.py ven ESTE módulo (globales por página: HTML_CLASES, FUENTES, PUENTES)
-    ATOMOS_HOOK = bool(ATOMOS_PAGS)
+    enganchar_atomos()
     main()

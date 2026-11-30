@@ -58,6 +58,11 @@ Requisitos: Python 3.11+, `uv`, Node 22+ (usa `fetch` y `WebSocket` nativos), Ch
 
 Una página es «fiel» solo cuando pasan P1–P8 en los tres anchos, en el borrador real, medido por alguien que no la construyó (`references/parallel-migration.md`, «Acceptance gates»).
 
+## Versiones
+- `fiel/compilar/atomos.py` es la versión **A7d** de los átomos del lienzo (la que está en los borradores desde C14; en el caso original vivía congelada como `fiel/lienzo/atomos.L05-A7d.py` mientras LIENZO seguía editando la suya). Para probar otra sin tocar esta: `ATOMOS_ARCHIVO=<ruta> bash fiel/compilar/pasar.sh <pagina>`.
+- `compilar.py` es la v2 (C12: `compilar_r3.py` quedó como atajo que importa sin parchear) con el gancho de átomos de LIENZO (`atomos.enganchar`), `ATOMOS_PY` = páginas con átomos, `PIEZAS=1`.
+- `fiel/runtime/isla.js` es la isla v6 (M08).
+
 ## Qué cambiar para otro sitio
 - `paginas.json`, `fuentes.json`, activos y moldes (tabla de arriba). Con eso compilar, guardar, verificar y lienzo funcionan igual.
 - `fiel/movimiento/muestrear.py` e `inventario.py` muestrean las **familias de efectos del caso ADICIO** (`.revela`, `--hilo`, `[data-cuenta]`, capas de `detalles.js`…). Para otro sitio armá el inventario de efectos de esa fuente y agregá sus familias; el método (misma secuencia en fuente y preview, estados intermedios y finales, mutación por familia para probar el muestreador) no cambia.

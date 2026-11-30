@@ -12,6 +12,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import compilar  # noqa
 
 if __name__ == '__main__':
-    if compilar.ATOMOS_PAGS: compilar.ATOMOS_HOOK = True
+    compilar.enganchar_atomos()
     sys.argv = ['compilar.py'] + sys.argv[1:]
     compilar.main()

@@ -1,52 +1,32 @@
-"""LIENZO · compila una página con el CSS de los ÁTOMOS (fiel/compilar/atomos.py) SIN tocar compilar.py (D10).
-Mismo patrón que fiel/movimiento/compilar_prop.py: importa compilar y envuelve dos cosas:
-  · Compilador.hoja → registra (id GHL, nodo fuente, es_texto) de cada átomo rich-text y de cada lista de texto (ul/ol);
-  · css_pagina      → agrega atomos.css_atomos(...) al final (todo bajo #previewer: la preview no cambia).
-compilar.py ya trae lienzo.py (LIENZO_PY=True), así que acá no se agrega de nuevo.
-Base: v1d del COMPILADOR (fiel/compilar/compilar_r3.py, R3 por defecto); BASE_A=v1c para compilar.py solo.
+"""LIENZO · compila una página con los ÁTOMOS del lienzo (fiel/compilar/atomos.py) SIN tocar compilar.py (D10).
+Usa el MISMO gancho que integra el COMPILADOR: `atomos.enganchar(compilar)` (A6e):
+  · Compilador.hoja → registra átomos rich-text, listas de texto (ul/ol), textos con caja y textos con piezas en línea;
+  · Compilador.html_limpio → (PIEZAS=1, por defecto) cada pieza en línea con texto propio que comparte párrafo lleva
+    `style="text-decoration:underline|line-through transparent"` y cada envoltorio sin texto con ≥2 piezas viaja como
+    <mark class="… fz-mk"> (TipTap los conserva; en la preview son no-op, medido con fiel.py --ghl);
+  · css_pagina → + regla :where(mark.fz-mk) + atomos.css_atomos (todo bajo #previewer).
+  PIEZAS=0 apaga las piezas (vuelve a la forma de A5: la preview queda byte a byte la de compilar_r3.py).
+compilar.py ya trae lienzo.py (LIENZO_PY=True). Base: v1d del COMPILADOR (compilar_r3.py); BASE_A=v1c para compilar.py.
 
-  PYTHONUTF8=1 uv run -q --with tinycss2 --with beautifulsoup4 python fiel/lienzo/compilar_a.py <pagina> \\
+  PYTHONUTF8=1 uv run -q --with tinycss2 --with beautifulsoup4 python fiel/lienzo/compilar_a.py <pagina> \
       --base <snapshot.json> --salida <dir> [--sin-runtime]
 """
+import os
 import sys
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent / 'compilar'))
-import os  # noqa
 if os.environ.get('BASE_A', 'v1d') == 'v1d':
-    import compilar_r3  # noqa  · v1d del COMPILADOR (lo que tienen las 14 desde C08): parchea compilar al importarse
+    import compilar_r3  # noqa  · v1d del COMPILADOR: parchea compilar al importarse (su gancho L03 solo corre como programa)
+if os.environ.get('ATOMOS_ARCHIVO'):  # K33: versión de atomos fuera del lugar (dev o congelada)
+    import importlib.util
+    _sp = importlib.util.spec_from_file_location('atomos', str(Path(os.environ['ATOMOS_ARCHIVO']).resolve()))
+    _m = importlib.util.module_from_spec(_sp); sys.modules['atomos'] = _m; _sp.loader.exec_module(_m)
 import compilar as K  # noqa
 import atomos  # noqa
-import lienzo  # noqa
-lienzo.ATOMOS = True
 
-_hoja = K.Compilador.hoja
-
-
-def hoja(self, e, path, els):
-    x = _hoja(self, e, path, els)
-    cc = x.get('extra', {}).get('customClass', {}).get('value') or []
-    reg = self.__dict__.setdefault('atomos_reg', [])
-    if 'fz-atomo' in cc:
-        reg.append((x['id'], e, False))
-    elif 'fz-uno' in cc and e.name in ('ul', 'ol'):
-        reg.append((x['id'], e, True))
-    elif 'fz-uno' in cc and e.get('class'):
-        reg.append((x['id'], e, 'caja'))
-    return x
-
-
-K.Compilador.hoja = hoja
-_css = K.css_pagina
-
-
-def css_pagina(C, log):
-    css, anim = _css(C, log)
-    return css + '\n' + atomos.css_atomos(C, anim, log, K), anim
-
-
-K.css_pagina = css_pagina
+atomos.enganchar(K, piezas=os.environ.get('PIEZAS', '1') == '1')
 
 if __name__ == '__main__':
     K.main()
