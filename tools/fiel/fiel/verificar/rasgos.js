@@ -59,7 +59,9 @@ window.__rasgos = (raiz) => {
       const tbg = q.backgroundColor && !/rgba\(0, 0, 0, 0\)|transparent/.test(q.backgroundColor);
       const tbo = /[1-9]/.test(q.borderTopWidth + q.borderBottomWidth) && (q.borderTopStyle + q.borderBottomStyle) !== 'nonenone';
       const som = q.boxShadow !== 'none' ? q.boxShadow : '';
-      if ((tbg || tbo || som) && w >= 24 && h >= 24) cards.push({k: 'ps', b, box, bg: tbg ? q.backgroundColor : '', bgi: '', borde: tbo ? q.borderTopWidth + ' ' + q.borderRightWidth + ' ' + q.borderBottomWidth + ' ' + q.borderLeftWidth + ' ' + q.borderTopColor : '', radio: q.borderRadius, sombra: som, aprox: true, ps});
+      if ((tbg || tbo || som) && w >= 24 && h >= 24) cards.push({k: 'ps', b, box, bg: tbg ? q.backgroundColor : '',
+        // t9 (L15a): antes bgi:'' fijo → el degradé de un recuadro redibujado como pseudo salía «imagen de fondo distinta»
+        bgi: q.backgroundImage && q.backgroundImage !== 'none' ? q.backgroundImage.replace(/url\([^)]*\/([^/)"']+)["']?\)/g, 'url($1)').slice(0, 160) : '', bgiLeida: true, borde: tbo ? q.borderTopWidth + ' ' + q.borderRightWidth + ' ' + q.borderBottomWidth + ' ' + q.borderLeftWidth + ' ' + q.borderTopColor : '', radio: q.borderRadius, sombra: som, aprox: true, ps});
     }
   };
   const textos = [], imgs = [], cards = [];

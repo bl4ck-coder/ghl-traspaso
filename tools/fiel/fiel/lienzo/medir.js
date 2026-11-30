@@ -18,6 +18,8 @@
       // Solo visibility: la opacidad no (el lienzo no corre JS y los .revela quedan en opacity 0 pero son texto real del editor).
       if (e.checkVisibility && !e.checkVisibility({visibilityProperty: true})) continue;
       if (!norm(e.innerText)) continue;
+      // t12 (A16): texto con font-size 0 no se ve (círculo .ce-ir de tensiómetro); rasgos.js (P6-plano) mide glifos y tampoco lo cuenta
+      if (parseFloat(getComputedStyle(e).fontSize) === 0) continue;
       const b = secs.findIndex(s => s.contains(e)); if (b < 0) continue;
       const c = caja(e);
       textos.push({k: norm(e.innerText).slice(0, 200), tag: e.tagName, b, box: [c[0] - bc[b][0], c[1] - bc[b][1], c[2], c[3]],
