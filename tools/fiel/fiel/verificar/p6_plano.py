@@ -21,6 +21,13 @@ TOL_APROX = float(os.environ.get('P6_TOL_APROX', 24))  # posición de un pseudo 
 AQUI = Path(__file__).parent
 RASGOS = (AQUI / 'rasgos.js').read_text(encoding='utf-8')
 SCROLL = (AQUI / 'scroll.js').read_text(encoding='utf-8')
+# t12 (V38): copia de ponerRaiz() de fiel/runtime/isla.js (solo lo estático de <html>/<body>, sin animaciones ni hidratación)
+PONER_RAIZ = r'''window.__raiz_ok = false; try { const n = document.getElementById('fiel-rt-datos'); const D = n ? JSON.parse(n.textContent) : null;
+ if (D && D.raiz) { window.__raiz_ok = true; for (const [tag, el] of [['html', document.documentElement], ['body', document.body]]) { if (!el) continue;
+  for (const [k, v] of Object.entries(D.raiz[tag] || {})) { if (k === 'class') v.split(/\s+/).filter(Boolean).forEach(c => el.classList.add(c));
+   else if (k === 'style') v.split(';').forEach(d => { const i = d.indexOf(':'); if (i > 0) el.style.setProperty(d.slice(0, i).trim(), d.slice(i + 1).trim()); });
+   else if (el.getAttribute(k) === null) el.setAttribute(k, v); } } } } catch (e) { window.__raiz_ok = false; }
+'''
 
 
 def alto_ventana(w):
@@ -52,7 +59,10 @@ def medir_preview(pid, anchos, js=True):
                 pg.evaluate(RASGOS + ';1'); out[preset] = pg.evaluate('window.__rasgos(document)')
                 pg.evaluate(SCROLL + ';1'); out[preset]['scroll'] = pg.evaluate("window.__scroll(document.querySelector('#preview-container') || document.body)")
             else:  # sin JS de la página: igual que el lienzo del editor, que no corre JS; rasgos se evalúa por CDP aislado
-                out[preset] = pg.evaluate('(' + '() => {' + RASGOS + '; return window.__rasgos(document)}' + ')()')
+                # t12 (V38): antes de medir, el mismo «arranque» estático que pone la isla (D.raiz: clases, style y atributos de
+                # <html>/<body> de la fuente); sin eso las custom properties de body (--eq-tinte) faltan y un fondo estático
+                # que el editor no dibuja pasaba por «animación quieta».
+                out[preset] = pg.evaluate('(' + '() => {' + PONER_RAIZ + RASGOS + '; const r = window.__rasgos(document); r.arranque_aplicado = window.__raiz_ok; return r}' + ')()')
             out[preset]['alto_ventana'] = alto_ventana(w)
             c.close()
         nav.close()
@@ -120,6 +130,97 @@ def emparejar(A, B, clave):
 
 
 CHICAS = []  # (preset, dueño, texto): diferencias de lo editable aunque estén dentro de tolerancia (D25)
+
+
+# ---- t12 (V38, L17): «estilo de arranque» = lo que la isla copia de <html>/<body> de la fuente al cargar (D.raiz: clases,
+# style con custom properties, atributos). Es estático, no animación: la preview SIN JS no lo tiene, pero el editor tiene que
+# tenerlo (D25). Una diferencia que solo «desaparece» contra la preview sin JS porque a esa preview le falta el arranque NO es
+# «animación quieta»: es falla.
+SITIO = Path(__file__).resolve().parents[3] / 'paginas'
+ETQ_PAG = {'ten': 'tensiometro', 'ox': 'oximetro', 'te': 'termometro', 'rs': 'reloj-sos', 'gk': 'gracias-kit', 'gg': 'gracias-gestion',
+           'gc': 'gracias-cuidadores', 'ga': 'gracias-adaptacion', 'g-kit': 'gracias-kit', 'g-gestion': 'gracias-gestion',
+           'g-cuid': 'gracias-cuidadores', 'g-adapt': 'gracias-adaptacion', 'ki': 'kit', 'ho': 'home', 'ge': 'gestion'}
+PAGS = ('tensiometro', 'oximetro', 'termometro', 'reloj-sos', 'gracias-kit', 'gracias-gestion', 'gracias-cuidadores',
+        'gracias-adaptacion', 'kit', 'home', 'gestion', 'adaptacion', 'cuidadores', 'sobre-adicio')
+
+
+def pagina_de(d):
+    """nombre de la página fuente: --pagina X, o una carpeta del camino con su nombre, o la etiqueta (ten-9, base-ten, mut-ten…)."""
+    if '--pagina' in sys.argv: return sys.argv[sys.argv.index('--pagina') + 1]
+    for part in reversed(Path(d).resolve().parts):
+        if part in PAGS: return part
+    for part in reversed(Path(d).resolve().parts):
+        for pre in sorted(ETQ_PAG, key=len, reverse=True):
+            if re.match(r'^(base-|mut-|mutscroll-)?' + re.escape(pre) + r'(-\d+[a-z0-9]*|\d*)?$', part): return ETQ_PAG[pre]
+    return None
+
+
+def fuente_de(pag):
+    for f in (SITIO / 'kit' / f'{pag}.html', SITIO / pag / 'index.html', SITIO / 'index.html' if pag == 'home' else None):
+        if f and f.exists(): return f
+    return None
+
+
+def hex_rgb(v):
+    v = v.strip()
+    m = re.fullmatch(r'#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})', v)
+    if m:
+        h = m.group(1); h = ''.join(c * 2 for c in h) if len(h) == 3 else h
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    m = re.fullmatch(r'rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+).*\)', v)
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def arranque(pag):
+    """custom properties inline (color) de <html>/<body> de la fuente → {'--eq': (r,g,b), …} y sus clases."""
+    f = fuente_de(pag) if pag else None
+    if not f: return {'pagina': pag, 'fuente': None, 'vars': {}, 'clases': []}
+    h = f.read_text(encoding='utf-8')
+    vars_, clases = {}, []
+    for tag in ('html', 'body'):
+        m = re.search(r'<' + tag + r'\b([^>]*)>', h, re.I)
+        if not m: continue
+        st = re.search(r'\bstyle="([^"]*)"', m.group(1)); cl = re.search(r'\bclass="([^"]*)"', m.group(1))
+        if cl: clases += cl.group(1).split()
+        for decl in (st.group(1).split(';') if st else []):
+            if ':' in decl:
+                k, v = decl.split(':', 1)
+                if k.strip().startswith('--') and hex_rgb(v): vars_[k.strip()] = hex_rgb(v)
+    return {'pagina': pag, 'fuente': str(f), 'vars': vars_, 'clases': clases}
+
+
+def usa_arranque(v, ARR):
+    """¿el valor medido trae un color que viene de una custom property del arranque?"""
+    if not v or not ARR['vars']: return False
+    tri = {tuple(int(x) for x in m) for m in re.findall(r'rgba?\((\d+), (\d+), (\d+)', v)}
+    return any(c in tri for c in ARR['vars'].values())
+
+
+def con_arranque(P, S, ARR):
+    """preview SIN JS + estilo de arranque, reconstruida offline: donde la preview CON JS tiene un valor que usa un color del
+    arranque y la sin JS no, se copia el de la preview (la regla es estática; el editor la tiene que dibujar). Las cards que
+    la sin JS ni lista (sin decoración) y que la preview decora con el arranque se agregan. Devuelve (S', n.º de cambios)."""
+    if not ARR['vars']: return S, 0
+    import copy
+    S2 = copy.deepcopy(S); n = 0
+    for pr in S2:
+        if pr not in P or not isinstance(P[pr], dict) or 'secciones' not in P[pr]: continue
+        A, B = P[pr], S2[pr]
+        sb = {x['id']: x for x in B['secciones']}
+        for x in A['secciones']:
+            y = sb.get(x['id'])
+            if not y: continue
+            for f in ('bg', 'bgi'):
+                if usa_arranque(x.get(f), ARR) and not usa_arranque(y.get(f), ARR): y[f] = x[f]; n += 1
+        for L, campos, clave in (('textos', ('col',), lambda z: z['k']), ('cards', ('bg', 'bgi', 'borde', 'sombra'), lambda z: 'rt' if z['k'] in ('rt', 'ps') else z['k'])):
+            pares, faltan, _ = emparejar(A[L], B[L], clave)
+            for i, j in pares:
+                for f in campos:
+                    if usa_arranque(A[L][i].get(f), ARR) and not usa_arranque(B[L][j].get(f), ARR): B[L][j][f] = A[L][i][f]; n += 1
+            if L == 'cards':
+                for i in faltan:
+                    if any(usa_arranque(A[L][i].get(f), ARR) for f in campos): B[L].append(dict(A[L][i])); n += 1
+    return S2, n
 
 
 def chica(preset, duenio, txt):
@@ -295,6 +396,13 @@ def main():
     res['avisos'] = [f'{k}: preview {nm} medida con alto {X[k].get("alto_ventana", 950)} y el lienzo usa {alto_ventana(E[k]["ancho"])} '
                      f'(vh distinto): re-medir con --remedir' for nm, X in (('en reposo', P), ('sin JS', S)) for k in ('desktop', 'tablet', 'mobile')
                      if k in E and k in X and X[k].get('alto_ventana', 950) != alto_ventana(E[k]['ancho'])]
+    # t12 (V38): la «animación quieta» se mide contra la preview sin JS + estilo de arranque (D.raiz de la fuente). En corridas
+    # nuevas medir_preview aplica el arranque al medir sin JS (arranque_aplicado); en las guardadas se reconstruye acá.
+    ARR = arranque(pagina_de(d))
+    res['arranque'] = {'pagina': ARR['pagina'], 'vars': {k: 'rgb%s' % (v,) for k, v in ARR['vars'].items()}, 'clases': ARR['clases']}
+    if ARR['pagina'] is None: res['avisos'].append('página fuente desconocida: sin estilo de arranque (pasá --pagina <nombre>)')
+    if not any(X.get('arranque_aplicado') for X in S.values() if isinstance(X, dict)):
+        S, res['arranque']['cambios_offline'] = con_arranque(P, S, ARR)
     for k in ('desktop', 'tablet', 'mobile'):
         if k not in E: continue
         f1 = comparar(P[k], E[k], k)
