@@ -374,6 +374,16 @@ def comparar(A, B, tol):
     if ga is not None and gb is not None and len(ga) == len(gb):
         for j, (x, y) in enumerate(zip(ga, gb)):
             malos = sum(1 for p, q in zip(x[1], y[1]) if abs(p - q) > 2) + abs(len(x[1]) - len(y[1]))
+            # fig2 (r5 t4, K57): hilo.js mide el título con getBoundingClientRect en «load»+300 ms; si el título está dentro de
+            # un .revela (translateY 28px → 0 en .9 s) lo agarra a mitad de la entrada y TODA la figura queda corrida en y
+            # lo que le faltaba a la transición (gracias-gestion 1920: fuente 1,76 px, GHL 4,52 px; las dos dependen del
+            # tiempo). Misma figura corrida en bloque ≤ 28 px = carrera de la fuente → informativo [layout], no [figuras].
+            # Una figura dibujada para otra caja (mutación fig, I16.2) cambia formas y proporciones → sigue fallando.
+            if malos and len(x[1]) == len(y[1]):
+                d = [round(q - p, 2) for p, q in zip(x[1], y[1])]
+                nz = {v for v in d if abs(v) > .01}
+                if len(nz) == 1 and abs(next(iter(nz))) <= 28:
+                    f('layout', f'fin: figura {j} (sección {x[0]}) corrida en bloque {next(iter(nz))} px (título a mitad de su .revela cuando hilo.js midió)'); continue
             if malos: f('figuras', f'fin: geometría de la figura {j} (sección {x[0]}): {malos} de {max(len(x[1]), len(y[1]))} números a más de 2 px')
     if abs(len(ma) - len(mb)) > 2: f('alto', f'cantidad de pasos distinta {len(ma)} vs {len(mb)} (alto de página {ma[0]["h"]} vs {mb[0]["h"]})')
     for k in range(n):
