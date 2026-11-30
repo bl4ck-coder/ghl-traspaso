@@ -1,0 +1,321 @@
+"""VERIFICADOR · R5b (D23/H13) · P6-plano = el lienzo del editor igual a la PREVIEW EN REPOSO (solo se aflojan animaciones).
+Compara fiel/verificar/rasgos.js medido en el lienzo (editor_rasgos.cjs → rasgos-editor.json) contra la preview real del
+mismo pageId en reposo (reduced motion, recorrida entera y de vuelta arriba), a los mismos anchos que el lienzo.
+uso: PYTHONUTF8=1 uv run -q --with playwright --with pillow python fiel/verificar/p6_plano.py <pageId> <dir con rasgos-editor.json>
+Salida: <dir>/p6-plano.json y p6-plano.txt. Solo lectura sobre GHL.
+
+Tolerancias (TOL_*) fijadas en la ronda 5 con verdad conocida (PRUEBA §15): ver constantes abajo.
+"""
+import json, re, sys, time
+from pathlib import Path
+
+import os
+TOL_PX = float(os.environ.get('P6_TOL_PX', 2))  # caja de textos/imágenes/cards (x, y relativos a su sección; ancho y alto)
+TOL_SEC = float(os.environ.get('P6_TOL_SEC', 2))       # alto de sección
+TOL_FS = 0.5      # tamaño de letra (px)
+TOL_COL = 3      # color por canal (0–255)
+TOL_REC = 0.5       # recorte de imagen visible (% del ancho/alto natural)
+TOL_SOMBRA = 0.5  # cada número de box-shadow (px)
+TOL_APROX = float(os.environ.get('P6_TOL_APROX', 24))  # posición de un pseudo (caja estimada): solo para emparejar/fallar gruesos
+
+AQUI = Path(__file__).parent
+RASGOS = (AQUI / 'rasgos.js').read_text(encoding='utf-8')
+SCROLL = (AQUI / 'scroll.js').read_text(encoding='utf-8')
+
+
+def medir_preview(pid, anchos, js=True):
+    from playwright.sync_api import sync_playwright
+    out = {}
+    with sync_playwright() as p:
+        nav = p.chromium.launch(channel='msedge')
+        for preset, w in anchos.items():
+            c = nav.new_context(viewport={'width': int(round(w)), 'height': 950}, device_scale_factor=1, reduced_motion='reduce', java_script_enabled=js)
+            pg = c.new_page()
+            pg.goto(f'https://sites.leadconnectorhq.com/preview/{pid}?c={int(time.time())}', wait_until='load', timeout=90000)
+            pg.wait_for_timeout(3000)
+            h = pg.evaluate('document.documentElement.scrollHeight')
+            for y in range(0, h + 950, 700):
+                pg.evaluate(f'window.scrollTo(0,{y})'); pg.wait_for_timeout(120)
+            pg.evaluate('window.scrollTo(0,0)'); pg.wait_for_timeout(2500)
+            if js:
+                pg.evaluate(RASGOS + ';1'); out[preset] = pg.evaluate('window.__rasgos(document)')
+                pg.evaluate(SCROLL + ';1'); out[preset]['scroll'] = pg.evaluate("window.__scroll(document.querySelector('#preview-container') || document.body)")
+            else:  # sin JS de la página: igual que el lienzo del editor, que no corre JS; rasgos se evalúa por CDP aislado
+                out[preset] = pg.evaluate('(' + '() => {' + RASGOS + '; return window.__rasgos(document)}' + ')()')
+            c.close()
+        nav.close()
+    return out
+
+
+def rgba(s):
+    n = [float(x) for x in re.findall(r'[\d.]+', s or '')]
+    return (n + [1.0])[:4] if len(n) >= 3 else None
+
+
+def col_ok(a, b):
+    A, B = rgba(a), rgba(b)
+    if A is None or B is None: return (a or '') == (b or '')
+    return all(abs(A[k] - B[k]) <= TOL_COL for k in range(3)) and abs(A[3] - B[3]) <= 0.06
+
+
+def sombra_ok(a, b):
+    if bool(a) != bool(b): return False
+    if not a: return True
+    na = [float(x) for x in re.findall(r'-?[\d.]+(?=px)', a)]; nb = [float(x) for x in re.findall(r'-?[\d.]+(?=px)', b)]
+    ca = re.findall(r'rgba?\([^)]*\)', a); cb = re.findall(r'rgba?\([^)]*\)', b)
+    return len(na) == len(nb) and all(abs(x - y) <= TOL_SOMBRA for x, y in zip(na, nb)) and len(ca) == len(cb) and all(col_ok(x, y) for x, y in zip(ca, cb))
+
+
+def emparejar(A, B, clave):
+    """por (sección, clave) en orden de aparición; devuelve pares, faltan (en A no en B), sobran."""
+    from collections import defaultdict
+    cola = defaultdict(list)
+    for j, x in enumerate(B): cola[(x['b'], clave(x))].append(j)
+    pares, faltan = [], []
+    # misma clave: pares por costo GLOBAL (centro + tamaño), del más barato al más caro (tanda 4, 30/11): el codicioso en orden
+    # de aparición cruzaba nodos genéricos (rt/ps): un nodo de la preview se llevaba el del lienzo que era de otro.
+    cen = lambda z: (z['box'][0] + z['box'][2] / 2, z['box'][1] + z['box'][3] / 2)
+    grupos = defaultdict(list)
+    for i, x in enumerate(A): grupos[(x['b'], clave(x))].append(i)
+    for g, ii in grupos.items():
+        q = cola.get(g, [])
+        cand = []
+        for i in ii:
+            cx, cy = cen(A[i])
+            for j in q:
+                lejos = abs(cen(B[j])[0] - cx) + abs(cen(B[j])[1] - cy)
+                if g[1] in ('rt', 'ps', 'data-svg') and lejos > 24 + 2 * TOL_APROX: continue
+                cand.append((lejos + abs(B[j]['box'][2] - A[i]['box'][2]) + abs(B[j]['box'][3] - A[i]['box'][3]), i, j))
+        ti, tj = set(), set()
+        for _, i, j in sorted(cand):
+            if i in ti or j in tj: continue
+            ti.add(i); tj.add(j); pares.append((i, j))
+        faltan += [i for i in ii if i not in ti]
+    faltan.sort()
+    usados = {j for _, j in pares}
+    # segunda pasada por geometría (misma sección, centro a < 24 px y tamaño parecido): el editor cambia clases y etiquetas
+    # (B→STRONG, A.cta→A) de lo que es el mismo nodo
+    resto = []
+    for i in faltan:
+        a = A[i]['box']; cx, cy = a[0] + a[2] / 2, a[1] + a[3] / 2; mejor = None
+        for j, y in enumerate(B):
+            if j in usados or y['b'] != A[i]['b']: continue
+            b = y['box']; d = abs(b[0] + b[2] / 2 - cx) + abs(b[1] + b[3] / 2 - cy)
+            if d < (24 + 2 * TOL_APROX if (A[i].get('aprox') or y.get('aprox')) else 24) and abs(b[2] - a[2]) < max(12, a[2] * .15) and abs(b[3] - a[3]) < max(12, a[3] * .15) and (mejor is None or d < mejor[0]): mejor = (d, j)
+        if mejor: pares.append((i, mejor[1])); usados.add(mejor[1])
+        else: resto.append(i)
+    return pares, resto, [j for j in range(len(B)) if j not in usados]
+
+
+CHICAS = []  # (preset, dueño, texto): diferencias de lo editable aunque estén dentro de tolerancia (D25)
+
+
+def chica(preset, duenio, txt):
+    CHICAS.append(f'{preset}: [{duenio}] {txt}')
+
+
+def caja_q(preset, a, b, quien):
+    """caja de imagen/card. Si un lado es un pseudo (aprox: posición estimada, getBoundingClientRect no existe para pseudos),
+    el tamaño se juzga igual de estricto y la posición solo falla si se corre > TOL_APROX; si no, va a «dentro de tolerancia»."""
+    d = caja_d(a['box'], b['box'])
+    if a.get('aprox') or b.get('aprox'):
+        q = []
+        # tamaño: estricto si los dos lados son caja real o los dos pseudos con tamaño medible; si uno es pseudo (TipTap
+        # redibujó la img como ::before/::after) la caja del pseudo es la del dibujo, no la de la img → tolerancia TOL_APROX
+        tol_t = TOL_PX if bool(a.get('aprox')) == bool(b.get('aprox')) else TOL_APROX
+        if max(abs(d[2]), abs(d[3])) > tol_t: q.append(f'tamaño Δ{d[2:]}')
+        elif max(abs(d[2]), abs(d[3])) > TOL_PX: chica(preset, 'LIENZO', f'{quien} tamaño Δ{d[2:]} (img redibujada como pseudo)')
+        if max(abs(d[0]), abs(d[1])) > TOL_APROX: q.append(f'posición Δ{d[:2]} (pseudo, aprox)')
+        elif max(abs(d[0]), abs(d[1])) > TOL_PX: chica(preset, 'LIENZO', f'{quien} posición Δ{d[:2]} (pseudo: posición aproximada)')
+        return q
+    if max(abs(x) for x in d) > TOL_PX: return [f'caja Δ{d}']
+    if max(abs(x) for x in d) >= 0.5: chica(preset, 'LIENZO', f'{quien} caja Δ{d}')
+    return []
+
+
+def caja_d(a, b):
+    return [round(b[k] - a[k], 1) for k in range(4)]
+
+
+def K(preset, fam, L, i):
+    """clave estable de un elemento: (ancho, familia, sección, clave, n.º de aparición de esa clave en la sección)."""
+    x = L[i]; n = sum(1 for y in L[:i] if y['b'] == x['b'] and y['k'] == x['k'])
+    return (preset, fam, x['b'], x['k'], n)
+
+
+def comparar(P, E, preset):
+    """P = preview en reposo, E = lienzo del editor (mismo preset). Devuelve lista de fallas legibles."""
+    fa = []
+    w = E['ancho']
+    if abs(P['ancho'] - w) > 2: fa.append(((preset, 'ancho'), f'{preset}: ancho preview {P["ancho"]} vs lienzo {w}'))
+    ip = [s['id'] for s in P['secciones']]; ie = [s['id'] for s in E['secciones']]
+    if ip != ie:
+        fa.append(((preset, 'secs'), f'{preset}: secciones distintas u otro orden: preview {len(ip)}, lienzo {len(ie)}; faltan {[x for x in ip if x not in ie][:4]}, sobran {[x for x in ie if x not in ip][:4]}'))
+    # mapear índice de sección por id
+    mp = {s['id']: s['i'] for s in P['secciones']}; me = {s['id']: s['i'] for s in E['secciones']}
+    e2p = {me[k]: mp[k] for k in me if k in mp}
+    for s in E['secciones']:
+        if s['id'] not in mp: continue
+        sp = P['secciones'][mp[s['id']]]
+        dh = s['box'][3] - sp['box'][3]
+        # D1: sección con widget conectado (calendario/formulario de GHL): en la preview es el widget real, en el lienzo un
+        # placeholder de otro alto → su alto no se juzga (va a «dentro de tolerancia»), igual que P1/P2 recortan esa fila
+        if any(('appointment_widgets' in c['k'] or 'c-form' in c['k'] or 'form-builder' in c['k']) and c['b'] == mp[s['id']] for c in P['cards']):
+            if abs(dh) >= 0.5: chica(preset, 'D1', f'sección {s["id"]} (widget conectado) alto Δ{round(dh, 1)}')
+        elif s['box'][3] < 8: fa.append(((preset, 'sec', s['id'], 'alto'), f'{preset}: sección {s["id"]} COLAPSADA en el lienzo (alto {s["box"][3]})'))
+        elif abs(dh) > TOL_SEC: fa.append(((preset, 'sec', s['id'], 'alto'), f'{preset}: sección {s["id"]} alto {s["box"][3]} vs preview {sp["box"][3]} (Δ{round(dh, 1)})'))
+        elif abs(dh) >= 0.5: chica(preset, 'LIENZO', f'sección {s["id"]} alto Δ{round(dh, 1)}')
+        if not col_ok(s['bg'], sp['bg']): fa.append(((preset, 'sec', s['id'], 'bg'), f'{preset}: sección {s["id"]} fondo {s["bg"]} vs {sp["bg"]}'))
+        if s['bgi'] != sp['bgi']: fa.append(((preset, 'sec', s['id'], 'bgi'), f'{preset}: sección {s["id"]} imagen de fondo distinta'))
+    # reindexar sección del lienzo a la de la preview
+    def rb(L): return [dict(x, b=e2p.get(x['b'], -1 - x['b'])) for x in L]
+    ET, EI, EC = rb(E['textos']), rb(E['imgs']), rb(E['cards'])
+    sid = lambda b: P['secciones'][b]['id'] if 0 <= b < len(P['secciones']) else f'?{b}'
+    # textos
+    pares, faltan, sobran = emparejar(P['textos'], ET, lambda x: x['k'])
+    for i in faltan: fa.append((K(preset, 't', P['textos'], i), f'{preset}: texto falta en el lienzo ({sid(P["textos"][i]["b"])}): «{P["textos"][i]["k"][:50]}»'))
+    for j in sobran: fa.append((K(preset, 't', ET, j), f'{preset}: texto de más en el lienzo ({sid(ET[j]["b"])}): «{ET[j]["k"][:50]}»'))
+    for i, j in pares:
+        a, b = P['textos'][i], ET[j]; q = []
+        d = caja_d(a['box'], b['box'])
+        if max(abs(x) for x in d) > TOL_PX: q.append(f'caja Δ{d}')
+        elif max(abs(x) for x in d) >= 0.5: chica(preset, 'LIENZO', f'texto ({sid(a["b"])}) «{a["k"][:40]}» caja Δ{d}')
+        if a['lineas'] != b['lineas']: q.append(f'líneas {a["lineas"]}→{b["lineas"]}')
+        for k in ('ff', 'fw', 'fst', 'tt'):
+            if a[k] != b[k]: q.append(f'{k} {a[k]}→{b[k]}')
+        if abs(a['fs'] - b['fs']) > TOL_FS: q.append(f'fs {a["fs"]}→{b["fs"]}')
+        if not col_ok(a['col'], b['col']): q.append(f'color {a["col"]}→{b["col"]}')
+        if q: fa.append((K(preset, 't', P['textos'], i), f'{preset}: texto ({sid(a["b"])}) «{a["k"][:40]}»: ' + ', '.join(q)))
+    # imágenes
+    pares, faltan, sobran = emparejar(P['imgs'], EI, lambda x: x['k'])
+    # tanda 4 (30/11): un PSEUDO (::before/::after, aprox) no tiene caja medible ni nodo editable: que «falte» o «sobre» o que
+    # su tamaño estimado no coincida es de la SONDA (GHL/TipTap redibuja imgs como pseudos y viceversa), no del lienzo. Va a
+    # «dentro de tolerancia» con [SONDA-pseudo]; lo editable (nodo real) sigue fallando igual.
+    for i in faltan:
+        t = f'imagen falta en el lienzo ({sid(P["imgs"][i]["b"])}): {P["imgs"][i]["k"][:60]}'
+        if P['imgs'][i].get('aprox'): chica(preset, 'SONDA-pseudo', t)
+        else: fa.append((K(preset, 'i', P['imgs'], i), f'{preset}: ' + t))
+    for j in sobran:
+        t = f'imagen de más en el lienzo ({sid(EI[j]["b"])}): {EI[j]["k"][:60]}'
+        if EI[j].get('aprox'): chica(preset, 'SONDA-pseudo', t)
+        else: fa.append((K(preset, 'i', EI, j), f'{preset}: ' + t))
+    for i, j in pares:
+        a, b = P['imgs'][i], EI[j]
+        q = caja_q(preset, a, b, f'imagen ({sid(a["b"])}) {a["k"]}')
+        if a.get('aprox') or b.get('aprox'):
+            if q: chica(preset, 'SONDA-pseudo', f'imagen ({sid(a["b"])}) {a["k"][:60]}: ' + ', '.join(q))
+            continue
+        if a['fit'] != b['fit']: q.append(f'object-fit {a["fit"]}→{b["fit"]}')
+        if max(abs(a['recorte'][k] - b['recorte'][k]) for k in (0, 1)) > TOL_REC: q.append(f'recorte {a["recorte"]}→{b["recorte"]}')
+        if a['pos'] != b['pos'] and a['fit'] == 'cover' and min(a['recorte']) < 99.5: q.append(f'object-position {a["pos"]}→{b["pos"]}')
+        if a['radio'] != b['radio']: q.append(f'radio {a["radio"]}→{b["radio"]}')
+        if q: fa.append((K(preset, 'i', P['imgs'], i), f'{preset}: imagen ({sid(a["b"])}) {a["k"]}: ' + ', '.join(q)))
+    # cards
+    pares, faltan, sobran = emparejar(P['cards'], EC, lambda x: 'rt' if x['k'] in ('rt', 'ps') else x['k'])
+    for i in faltan:
+        t = f'card falta en el lienzo o perdió su decoración ({sid(P["cards"][i]["b"])}): {P["cards"][i]["k"]}'
+        if P['cards'][i].get('aprox'): chica(preset, 'SONDA-pseudo', t)
+        else: fa.append((K(preset, 'c', P['cards'], i), f'{preset}: ' + t))
+    for j in sobran:
+        t = f'card de más en el lienzo ({sid(EC[j]["b"])}): {EC[j]["k"]}'
+        if EC[j].get('aprox'): chica(preset, 'SONDA-pseudo', t)
+        else: fa.append((K(preset, 'c', EC, j), f'{preset}: ' + t))
+    for i, j in pares:
+        a, b = P['cards'][i], EC[j]
+        q = caja_q(preset, a, b, f'card ({sid(a["b"])}) {a["k"]}')
+        if not col_ok(a['bg'], b['bg']): q.append(f'fondo {a["bg"]}→{b["bg"]}')
+        if a['bgi'] != b['bgi']: q.append('imagen de fondo distinta')
+        if a['borde'] != b['borde'] and not (a['borde'] and b['borde'] and a['borde'].split(' rgb')[0] == b['borde'].split(' rgb')[0] and col_ok('rgb' + a['borde'].split(' rgb', 1)[1], 'rgb' + b['borde'].split(' rgb', 1)[1])):
+            q.append(f'borde {a["borde"]}→{b["borde"]}')
+        if a['radio'] != b['radio']: q.append(f'radio {a["radio"]}→{b["radio"]}')
+        if not sombra_ok(a['sombra'], b['sombra']): q.append(f'sombra «{a["sombra"][:50]}»→«{b["sombra"][:50]}»')
+        if q: fa.append((K(preset, 'c', P['cards'], i), f'{preset}: card ({sid(a["b"])}) {a["k"]}: ' + ', '.join(q)))
+    # nada fuera del lienzo (más allá de lo que ya desborda la preview)
+    def afuera(X): return sum(1 for L in ('textos', 'imgs', 'cards') for x in X[L] if not x.get('aprox') and (x['box'][0] + X['secciones'][max(0, min(x['b'], len(X['secciones']) - 1))]['box'][0] < -2 or x['box'][0] + x['box'][2] + X['secciones'][max(0, min(x['b'], len(X['secciones']) - 1))]['box'][0] > X['ancho'] + 2)) if X['secciones'] else 0  # t6: cajas estimadas de pseudos (aprox) no cuentan (L14)
+    np_, ne = afuera(P), afuera(E)
+    if ne > np_: fa.append(((preset, 'afuera'), f'{preset}: {ne} elementos salen del lienzo (la preview: {np_})'))
+    return fa
+
+
+def main():
+    pid, d = sys.argv[1], Path(sys.argv[2])
+    E = json.loads((d / 'rasgos-editor.json').read_text(encoding='utf-8'))
+    pv_f = d / 'rasgos-preview.json'
+    if pv_f.exists() and '--remedir' not in sys.argv:
+        P = json.loads(pv_f.read_text(encoding='utf-8'))
+    else:
+        P = medir_preview(pid, {k: E[k]['ancho'] for k in ('desktop', 'tablet', 'mobile') if k in E})
+        pv_f.write_text(json.dumps(P, ensure_ascii=False, indent=1), encoding='utf-8')
+    res = {'pageId': pid, 'mutacion': E.get('mutacion'), 'fallas': [], 'tol': {'px': TOL_PX, 'sec': TOL_SEC, 'fs': TOL_FS, 'col': TOL_COL, 'recorte': TOL_REC, 'sombra': TOL_SOMBRA}, 'cuentas': {}}
+    sj_f = d / 'rasgos-preview-sinjs.json'
+    if sj_f.exists() and '--remedir' not in sys.argv:
+        S = json.loads(sj_f.read_text(encoding='utf-8'))
+    else:
+        S = medir_preview(pid, {k: E[k]['ancho'] for k in ('desktop', 'tablet', 'mobile') if k in E}, js=False)
+        sj_f.write_text(json.dumps(S, ensure_ascii=False, indent=1), encoding='utf-8')
+    # Regla (D23): el lienzo del editor no corre JS de la página (probado M11/EDITOR-ANIM). Una diferencia contra la preview en
+    # reposo que DESAPARECE contra la preview sin JS es una animación/estado de JS que queda quieto en el editor: se tolera y se
+    # lista como «animación quieta» (dueño MOVIMIENTO, D23: sumarla al editor si cumple a–e). Falla solo lo que difiere de las dos.
+    res['quietas'] = []
+    for k in ('desktop', 'tablet', 'mobile'):
+        if k not in E: continue
+        f1 = comparar(P[k], E[k], k)
+        n0 = len(CHICAS); f2 = comparar(S[k], E[k], k); del CHICAS[n0:]
+        c2 = {c for c, _ in f2}
+        res['fallas'] += [t for c, t in f1 if c in c2]
+        res['quietas'] += [t for c, t in f1 if c not in c2]
+        res['cuentas'][k] = {x: [len(P[k][x]), len(E[k][x])] for x in ('secciones', 'textos', 'imgs', 'cards')}
+    # D26 · P6-scroll (si el editor lo midió). FALLA: un nodo dentro del lienzo que el usuario puede scrollear (overflow
+    # auto/scroll/overlay y se mueve), la rueda en el borde entre secciones mueve algo que no es el lienzo, un hueco entre
+    # secciones que la preview no tiene, o cola en blanco después de la última sección. RIESGO (se reporta, no falla):
+    # overflow:hidden con contenido más grande que se mueve por código (lo movería un foco/scrollIntoView del editor).
+    # #previewer es el scroller legítimo del lienzo y no cuenta. Dueño: LIENZO, o MOVIMIENTO si es capa/animación.
+    fs_ = Path(sys.argv[2]) / 'scroll-editor.json'
+    res['P6_scroll'] = None
+    if fs_.exists():
+        SC = json.loads(fs_.read_text(encoding='utf-8')); fsc = []; riesgo = []
+        PR = json.loads((Path(sys.argv[2]) / 'rasgos-preview.json').read_text(encoding='utf-8'))
+        ED = json.loads((Path(sys.argv[2]) / 'rasgos-editor.json').read_text(encoding='utf-8'))
+        es_pv = lambda s: s.startswith('div#previewer')
+        for pr_ in ('desktop', 'tablet', 'mobile'):
+            x = SC.get(pr_)
+            if not x: continue
+            # aclaración D26 (H17): lo que la preview en reposo YA scrollea (p. ej. .g-lienzo de las fichas) no es fantasma
+            GHLC = re.compile(r'^(c-|fz-|hl[-_]|row-|col-|section-|custom-code|element|ccustom|revela|visto)')
+            nk = lambda n: frozenset(c for c in n.split('#')[0].split('.')[1:] + (['#' + n.split('#')[1].split('.')[0]] if '#' in n else []) if not GHLC.match(c.lstrip('#')))
+            pv_sc = [(nk(z['n']), z['mueve_y'], z['mueve_x']) for z in (PR.get(pr_, {}).get('scroll') or {}).get('nodos', [])]
+            de_pv = lambda k: any(c and c <= nk(k['n']) and (my or not k['mueve_y']) and (mx or not k['mueve_x']) for c, my, mx in pv_sc)
+            if (PR.get(pr_, {}).get('scroll') is None): riesgo.append(f'{pr_}: preview sin medida de scroll (remedir con --remedir)')
+            for k in x['nodos']:
+                if es_pv(k['n']): continue
+                if de_pv(k): CHICAS.append(f"P6-scroll {pr_}: {k['n']} scrollea igual que en la preview (se queda, H17)"); continue
+                due = 'MOVIMIENTO' if k['capa'] else 'LIENZO'
+                txt = f"{pr_}: [{due}] {k['n']} ({k['sec']}) dy {k['dy']} dx {k['dx']} mueve y/x {k['mueve_y']}/{k['mueve_x']} barras {k['barras']} overflow {k['ov']}"
+                usuario = k['barras'] or any(v in k['ov'] for v in ('auto', 'scroll', 'overlay'))
+                (fsc if usuario else riesgo).append(('scroll ' if usuario else 'scroll por código ') + txt)
+            ocultos = {k['n'] for k in x['nodos'] if not (k['barras'] or any(v in k['ov'] for v in ('auto', 'scroll', 'overlay')))}
+            for k in x['bordes']:
+                if es_pv(k['n']): continue
+                if k['n'] in ocultos or not k.get('ov', 'auto').count('auto') and k.get('ov'):  # overflow:hidden: la rueda no lo mueve
+                    riesgo.append(f"{pr_}: [{'MOVIMIENTO' if k['capa'] else 'LIENZO'}] borde {k['entre']} cae en {k['n']} (overflow hidden, se mueve por código)"); continue
+                fsc.append(f"{pr_}: [{'MOVIMIENTO' if k['capa'] else 'LIENZO'}] la rueda en el borde {k['entre']} ({k['dy']:+d} px) mueve {k['n']} ({k['sec']})")
+            if 'scroller' in x and x['extra'] > 1: fsc.append(f"{pr_}: [LIENZO] cola en blanco después de la última sección: {x['extra']} px")
+            # huecos entre secciones: editor contra preview (lo que la preview no tiene)
+            se, sp = ED[pr_]['secciones'], PR[pr_]['secciones']
+            if len(se) == len(sp):
+                for i in range(len(se) - 1):
+                    ge = se[i + 1]['box'][1] - (se[i]['box'][1] + se[i]['box'][3]); gp = sp[i + 1]['box'][1] - (sp[i]['box'][1] + sp[i]['box'][3])
+                    if ge - gp > 0.5 and abs(gp) <= 0.5: fsc.append(f"{pr_}: [LIENZO] hueco entre {se[i]['id']} → {se[i + 1]['id']}: {round(ge, 1)} px vs preview {round(gp, 1)}")
+        res['P6_scroll'] = {'pasa': not fsc, 'fallas': fsc, 'riesgo': riesgo}
+        res['fallas'] += ['P6-scroll ' + f for f in fsc]
+        CHICAS.extend('P6-scroll riesgo · ' + r for r in riesgo)
+    res['chicas'] = CHICAS
+    res['veredicto'] = 'PASA' if not res['fallas'] else f'FALLA ({len(res["fallas"])})'
+    (d / 'p6-plano.json').write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
+    txt = [f'P6-plano {pid}: {res["veredicto"]} · cuentas preview/lienzo {res["cuentas"]}'] + ['  - ' + f for f in res['fallas']] + [f'  · animación quieta en el editor (= preview sin JS; dueño MOVIMIENTO) ({len(res["quietas"])}):'] + ['    · ' + c for c in res['quietas'][:60]] + [f'  · dentro de tolerancia ({len(CHICAS)}):'] + ['    · ' + c for c in CHICAS]
+    (d / 'p6-plano.txt').write_text('\n'.join(txt), encoding='utf-8')
+    print('\n'.join(txt[:60]))
+
+
+if __name__ == '__main__':
+    main()

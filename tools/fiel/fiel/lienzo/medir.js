@@ -14,6 +14,10 @@
       const directo = [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()); if (!directo) continue;
       if (e.closest('.ui, .ui-element, style')) continue;
       const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;
+      // R5 t3: un texto con visibility:hidden no se ve (fiel.py en la fuente tampoco lo cuenta) y su innerText da «»: fichas del kit.
+      // Solo visibility: la opacidad no (el lienzo no corre JS y los .revela quedan en opacity 0 pero son texto real del editor).
+      if (e.checkVisibility && !e.checkVisibility({visibilityProperty: true})) continue;
+      if (!norm(e.innerText)) continue;
       const b = secs.findIndex(s => s.contains(e)); if (b < 0) continue;
       const c = caja(e);
       textos.push({k: norm(e.innerText).slice(0, 200), tag: e.tagName, b, box: [c[0] - bc[b][0], c[1] - bc[b][1], c[2], c[3]],
