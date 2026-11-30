@@ -156,6 +156,9 @@ def neutro_estilos(st):
     for k, v in (st or {}).items():
         if k == 'fontWeight': out[k] = {'value': '', 'desktop': ''}
         elif k in ('width',): out[k] = v
+        elif isinstance(v, dict) and isinstance(v.get('value'), list): out[k] = {'value': []}
+        # ↑ R5 · V26: el editor hace `styles.inlineColors.value.map(...)` al guardar; con "" revienta («¡Error al crear la
+        #   página!», TypeError a1.map) y no guarda nada. Las listas quedan vacías, como en las plantillas.
         else: out[k] = {'value': '', 'unit': ''}
     return out
 
