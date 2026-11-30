@@ -37,6 +37,18 @@ def diff(a, b, ruta='', out=None, lim=60):
     return out
 
 
+JS_FUERA = r"""() => { const R = {left: 0, right: document.documentElement.clientWidth}, B = window.__fvBCR || (e => e.getBoundingClientRect());
+  const f = [...document.querySelectorAll('body *')].filter(e => { const r = B(e); return r.width > 2 && (r.right > R.right + 2 || r.left < R.left - 2); });
+  return {n: f.length, max: Math.round(Math.max(0, ...f.map(e => { const r = B(e); return Math.max(r.right - R.right, R.left - r.left); })) * 10) / 10}; }"""
+
+
+def fuera_fuente(nav, url, w):
+    """desborde horizontal de la fuente a ese ancho (mismo criterio que el lienzo de fiel_editor.cjs)."""
+    ctx = nav.new_context(viewport={'width': w, 'height': 950}, device_scale_factor=1, reduced_motion='reduce')
+    pg = ctx.new_page(); pg.goto(url, wait_until='load', timeout=90000); pg.wait_for_timeout(2500)
+    r = pg.evaluate(JS_FUERA); ctx.close(); return r
+
+
 def main():
     nombre, d = sys.argv[1], Path(sys.argv[2])
     archivo, pid = F.PAGINAS[nombre]
@@ -100,12 +112,23 @@ def main():
                     if b['enCodigo']:
                         fa.append(f'{preset}: «{a["k"][:45]}» está dentro de un bloque de código (no editable)')
                 if acept: res['P6'].setdefault('aceptados_estado_inicial', []).append(f'{preset}: ' + ', '.join(acept[:12]) + (f' (+{len(acept) - 12})' if len(acept) > 12 else ''))
-                if lz['fuera']: fa.append(f'{preset}: {lz["fuera"]} elementos salen del lienzo')
+                if lz['fuera']:
+                    # R5 (L06): si la fuente al mismo ancho ya desborda lo mismo (body{overflow:clip}), no es falla del lienzo.
+                    sf = fuera_fuente(nav, F.ORIGEN + archivo, w)
+                    lm = lz.get('fuera_max')
+                    if sf['n'] and (lm is None or lm <= sf['max'] + 2):
+                        acept.append(f'{lz["fuera"]} elementos salen del lienzo (máx {lm} px) y la fuente a {w} px ya desborda {sf["n"]} (máx {sf["max"]} px)')
+                        res['P6'].setdefault('aceptados_estado_inicial', []).append(f'{preset}: desborde igual a la fuente: ' + acept[-1])
+                    else:
+                        fa.append(f'{preset}: {lz["fuera"]} elementos salen del lienzo (máx {lm} px; fuente a {w} px: {sf["n"]}, máx {sf["max"]} px)')
             nav.close()
     finally:
         srv.shutdown()
     p6 = ed.get('pasos', {}).get('p6', {})
     if ed.get('error'): res['P6']['fallas'].append('editor: ' + ed['error'])
+    for paso, g in (('P7', (ed.get('pasos', {}).get('p7') or {}).get('guardar')), ('P6', p6.get('guardar'))):
+        if g is not None and not g.get('ok'):   # R5: el guardado del editor falló (modal de error o sin pedido de escritura)
+            res[paso]['fallas'].append('el «Guardar» del editor FALLÓ: ' + '; '.join((g.get('modales') or [])[:2]) + (' · ' + (g.get('errores') or [''])[0][:160] if g.get('errores') else '') + ('' if g.get('escrituras') else ' · sin pedido de escritura'))
     if p6:
         if p6.get('preview_marcas', 0) < 2: res['P6']['fallas'].append(f'edición no llegó a la preview ({p6.get("preview_marcas")} de 2 marcas)')
         if p6.get('lienzo_marcas', 0) < 2: res['P6']['fallas'].append(f'edición no está al reabrir ({p6.get("lienzo_marcas")} de 2)')
@@ -120,9 +143,9 @@ def main():
         b = json.loads((d / 'p7-despues.json').read_text(encoding='utf-8'))['pageData']
         cambios = diff(a, b)
         res['P7']['info'] = cambios
-        criticos = [c for c in cambios if 'sectionStyles' not in c and 'classStr' not in c and '.colors' not in c and 'rootVars' not in c and 'elements' not in c.split('.')[-1]]
-        if criticos: res['P7']['fallas'] += ['el guardado del editor cambió: ' + c for c in criticos[:20]]
-        res['P7']['nota'] = 'además, re-correr fiel.py sobre la preview: P1–P5 tienen que seguir igual'
+        # R5: el diff por posición de lista es ruidoso (el editor reordena elements); queda como info. P7 se decide con
+        # (a) el Guardar del editor funcionó (arriba) y (b) fiel.py sobre la preview DESPUÉS del guardado: P1–P5/P8 igual.
+        res['P7']['nota'] = 'P7 = Guardar del editor sin error + fiel.py sobre la preview después del guardado (P1–P5, P8 iguales a la corrida previa)'
     (d / 'juicio.json').write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
     if not p6:
         res['P6']['parcial'] = 'solo P6a (lienzo); P6b (edición reversible) no corrió'

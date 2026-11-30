@@ -83,7 +83,7 @@ const LIENZO = `(async () => {
   const norm = t => (t||'').replace(/\\s+/g,' ').trim();
   const out = {};
   for (const d of ['desktop', 'tablet', 'mobile']) {
-    document.getElementById('pg-website-builder__btn--' + d).click(); await sleep(3000);
+    document.getElementById('pg-website-builder__btn--' + d).click(); await sleep(3500);
     const pv = document.querySelector('#previewer'); const R = pv.getBoundingClientRect();
     const secs = [...pv.querySelectorAll('.c-section')].filter(s => !s.parentElement.closest('.c-section'));
     // la fila de secciones empieza en 0: cajas relativas al #previewer + scroll del contenedor
@@ -91,8 +91,10 @@ const LIENZO = `(async () => {
     const caja = e => { const r = e.getBoundingClientRect(); return [r.left - R.left, r.top - R.top, r.width, r.height].map(v => Math.round(v*10)/10); };
     const bc = secs.map(caja);
     const textos = [];
-    for (const e of pv.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,strong,em,button,label,small,div')) {
+    for (const e of pv.querySelectorAll('*')) {  // R5: cualquier elemento con texto directo, como fiel.py en la fuente (TipTap pone u/s/mark/b/i/blockquote)
+      if (['SCRIPT','STYLE','NOSCRIPT','TEMPLATE','OPTION','TITLE'].includes(e.tagName) || e.closest('svg')) continue;
       const directo = [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()); if (!directo) continue;
+      if (e.closest('.ui, .ui-element, style')) continue;   // rótulos y controles del editor, no son de la página
       const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;
       // R5 (L07): igual que visible() de fiel.py en la fuente: sin visibility:hidden y con texto visible
       if ((e.checkVisibility && !e.checkVisibility({visibilityProperty: true})) || !norm(e.innerText)) continue;
@@ -101,7 +103,7 @@ const LIENZO = `(async () => {
       textos.push({k: norm(e.innerText).slice(0,200), tag: e.tagName, b, box: [c[0]-bc[b][0], c[1]-bc[b][1], c[2], c[3]],
         editable: !!e.closest('.ProseMirror, [contenteditable=true]'), enCodigo: !!e.closest('.c-custom-code')});
     }
-    const fueraEl = [...pv.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 2 && (r.right > R.right + 2 || r.left < R.left - 2) && !e.closest('[class*=overlay],[class*=toolbar]'); });
+    const fueraEl = [...pv.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 2 && (r.right > R.right + 2 || r.left < R.left - 2) && !e.closest('[class*=overlay],[class*=toolbar],.ui'); });
     const fuera = fueraEl.length;
     // R5 (L06): cuánto se sale (px) para compararlo con el desborde de la fuente al mismo ancho
     const fuera_max = Math.round(Math.max(0, ...fueraEl.map(e => { const r = e.getBoundingClientRect(); return Math.max(r.right - R.right, R.left - r.left); })) * 10) / 10;

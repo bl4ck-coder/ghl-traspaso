@@ -1087,6 +1087,36 @@ def reporte(res):
     return '\n'.join(L) + '\n'
 
 
+def editor_estado(d, ultima_preview):
+    """R5: P6/P7 desde la última corrida del editor (<pagina>/editor-*/editor.json + juicio.json).
+    P6 = juicio P6a sin fallas + P6b (marcas en preview y al reabrir, restauración exacta) + Guardar ok.
+    P7 = Guardar sin cambios ok + una corrida válida de la preview POSTERIOR al editor que pasa P1, P2, P3, P5, P8 y P4."""
+    eds = sorted(x for x in d.glob('editor-*') if (x / 'editor.json').exists())
+    if not eds: return {}
+    e = eds[-1]; ed = json.loads((e / 'editor.json').read_text(encoding='utf-8'))
+    ju = json.loads((e / 'juicio.json').read_text(encoding='utf-8')) if (e / 'juicio.json').exists() else None
+    pa = ed.get('pasos', {}); p6, p7 = pa.get('p6') or {}, pa.get('p7') or {}
+    out = {}
+    if ed.get('error'): return {'P6': 'FALLA (editor: ' + ed['error'][:40] + ')', 'P7': 'FALLA (editor)'}
+    f6 = []
+    if not (p6.get('guardar') or {}).get('ok'): f6.append('guardar')
+    if p6.get('preview_marcas', 0) < 2 or p6.get('lienzo_marcas', 0) < 2: f6.append('P6b')
+    if not p6.get('restaurado_igual'): f6.append('restauración')
+    if ju is None: out['P6'] = 'SIN MEDIR (falta juicio P6a)' if not f6 else f'FALLA ({len(f6)})'
+    else:
+        n6 = len(ju['P6']['fallas']) + len(f6)
+        out['P6'] = 'PASA' if not n6 else f'FALLA ({n6})'
+    if not (p7.get('guardar') or {}).get('ok'): out['P7'] = 'FALLA (Guardar)'
+    else:
+        tE = e.name.replace('editor-', '')
+        out['P7'] = 'SIN MEDIR (falta preview después del editor)'
+        if ultima_preview[:15] > tE:
+            r = json.loads((d / ultima_preview / 'datos.json').read_text(encoding='utf-8'))['resumen']
+            malas = [g for g in ('P1', 'P2', 'P3', 'P5', 'P8', 'P4') if not str(r.get(g, '')).startswith('PASA')]
+            out['P7'] = 'PASA' if not malas else 'FALLA (preview tras Guardar: ' + ','.join(malas) + ')'
+    return out
+
+
 def tablero(salida):
     filas = []
     for nombre in PAGINAS:
@@ -1095,7 +1125,8 @@ def tablero(salida):
         if not corridas:
             filas.append(f'| {nombre} | {PAGINAS[nombre][1]} | — | sin corrida | | |'); continue
         r = json.loads((corridas[-1] / 'datos.json').read_text(encoding='utf-8'))
-        s = r['resumen']
+        s = dict(r['resumen'])
+        s.update(editor_estado(d, corridas[-1].name))
         pasan = [g for g, v in s.items() if v.startswith('PASA')]
         fallan = [f'{g} {v[6:]}' for g, v in s.items() if v.startswith('FALLA')]
         nom = [g for g, v in s.items() if v.startswith(('SIN MEDIR', 'NO MEDIDO'))]
