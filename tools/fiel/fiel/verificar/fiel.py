@@ -419,13 +419,18 @@ def p5_acordeones(pg):
 
 
 # ---------------------------------------------------------------- medición de un lado
-def medir_lado(navegador, url, ancho, *, mutar=(), rutas_mut=False, reduce=True, interaccion=True):
+def medir_lado(navegador, url, ancho, *, mutar=(), rutas_mut=False, reduce=True, interaccion=True, js=True):
     vh = ALTOS[ancho]
     ctx = navegador.new_context(viewport={'width': ancho, 'height': vh}, device_scale_factor=1,
                                 reduced_motion='reduce' if reduce else 'no-preference',
                                 is_mobile=ancho < 500, has_touch=ancho < 500, locale='es-AR',
                                 extra_http_headers={'Accept-Language': 'es-AR,es;q=0.9'})
     ctx.add_init_script(JS_LIB)
+    if not js:   # P6a «fuente estática»: el documento sin ningún <script> de la página (lo que muestra el lienzo: HTML+CSS, sin scripts)
+        def _sin_scripts(route):
+            r = route.fetch(); t = r.text()
+            route.fulfill(response=r, body=re.sub(r'<script\b[^>]*>[\s\S]*?</script\s*>', '', t, flags=re.I))
+        ctx.route(lambda u: u.split('#')[0].split('?')[0] == url.split('#')[0].split('?')[0], _sin_scripts)
     pg = ctx.new_page()
     errores, fallidos = [], []
     pg.on('console', lambda m: m.type == 'error' and errores.append(m.text[:220]))

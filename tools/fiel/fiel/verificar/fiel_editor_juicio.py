@@ -16,6 +16,8 @@ AQUI = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('fiel', AQUI / 'fiel.py'); F = importlib.util.module_from_spec(spec); spec.loader.exec_module(F)
 
 TOL = 8
+import os
+ESTATICA = os.environ.get('P6_ESTATICA', '1') != '0'   # R5: comparar también contra la fuente sin scripts
 
 
 def diff(a, b, ruta='', out=None, lim=60):
@@ -50,6 +52,10 @@ def main():
                 w = lz['ancho']
                 F.ALTOS.setdefault(w, 950)
                 A, _, _ = F.medir_lado(nav, F.ORIGEN + archivo, w, interaccion=False)
+                # R5 (L05): el lienzo no corre scripts. Un texto vale si coincide con la fuente CON scripts o con la fuente
+                # ESTÁTICA (mismo HTML sin <script>: estado inicial de carruseles, contadores, paso activo). Falla si no
+                # coincide con ninguna de las dos.
+                A0, _, _ = F.medir_lado(nav, F.ORIGEN + archivo, w, interaccion=False, js=False) if ESTATICA else (None, 0, 0)
                 fa = res['P6']['fallas']
                 if len(A['bloques']) != len(lz['bloques']):
                     fa.append(f'{preset} ({w}px): {len(A["bloques"])} bloques en la fuente, {len(lz["bloques"])} en el lienzo')
@@ -61,15 +67,39 @@ def main():
                 lz = dict(lz, textos=lzt)
                 mays = [A['textos'][i]['k'] for i, j in pares if A['textos'][i]['k'] != lzt[j]['k']]
                 if mays: fa.append(f'{preset}: {len(mays)} textos con mayúsculas distintas en el lienzo (text-transform de la fuente no aplica), ej. «{mays[0][:40]}»')
-                for i in falta[:40]: fa.append(f'{preset}: texto de la fuente ausente en el lienzo, bloque {A["textos"][i]["b"]}: «{A["textos"][i]["k"][:60]}»')
-                for j in sobra[:20]: fa.append(f'{preset}: texto de más en el lienzo, bloque {lz["textos"][j]["b"]}: «{lz["textos"][j]["k"][:60]}»')
+                corr = lambda X, i, j: [round(lzt[j]['box'][k] - X['textos'][i]['box'][k], 1) for k in range(4)]
+                bien = lambda X, i, j: X['textos'][i]['b'] == lzt[j]['b'] and max(abs(x) for x in corr(X, i, j)) <= TOL
+                if A0 is not None:
+                    pares0, falta0, sobra0 = F.emparejar_textos(low(A0['textos']), low(lzt))
+                    ok0 = {j for i, j in pares0 if bien(A0, i, j)}
+                    k0 = {t['k'].lower() for t in A0['textos']}; kA = {t['k'].lower() for t in A['textos']}
+                    fal0 = {A0['textos'][i]['k'].lower() for i in falta0}
+                else:
+                    pares0, ok0, k0, kA, fal0, sobra0 = [], set(), None, None, set(), list(range(len(lzt)))
+                acept = []
+                for i in falta[:60]:
+                    k = A['textos'][i]['k'].lower()
+                    if k0 is not None and (k not in k0 or k not in fal0): acept.append(f'«{A["textos"][i]["k"][:30]}»'); continue
+                    fa.append(f'{preset}: texto de la fuente ausente en el lienzo, bloque {A["textos"][i]["b"]}: «{A["textos"][i]["k"][:60]}»')
+                if A0 is not None:   # textos de la fuente estática que no están en el lienzo y tampoco en la fuente con scripts visibles
+                    for i in falta0[:40]:
+                        k = A0['textos'][i]['k'].lower()
+                        if k in kA: continue   # ya lo juzgó la fuente con scripts
+                        acept.append(f'«{A0["textos"][i]["k"][:30]}» (solo sin scripts)')
+                for j in sobra[:40]:
+                    if j in {jj for _, jj in pares0}: 
+                        if j in ok0: acept.append(f'«{lzt[j]["k"][:30]}» = fuente estática'); continue
+                    if j in set(sobra0) or j not in ok0:
+                        fa.append(f'{preset}: texto de más en el lienzo, bloque {lz["textos"][j]["b"]}: «{lz["textos"][j]["k"][:60]}»')
                 for i, j in pares:
                     a, b = A['textos'][i], lz['textos'][j]
-                    dd = [round(b['box'][k] - a['box'][k], 1) for k in range(4)]
+                    dd = corr(A, i, j)
                     if a['b'] == b['b'] and max(abs(x) for x in dd) > TOL:
+                        if j in ok0: acept.append(f'«{a["k"][:30]}» en su lugar de la fuente estática'); continue
                         fa.append(f'{preset}: bloque {a["b"]} «{a["k"][:45]}» corrido en el lienzo Δ{dd}')
                     if b['enCodigo']:
                         fa.append(f'{preset}: «{a["k"][:45]}» está dentro de un bloque de código (no editable)')
+                if acept: res['P6'].setdefault('aceptados_estado_inicial', []).append(f'{preset}: ' + ', '.join(acept[:12]) + (f' (+{len(acept) - 12})' if len(acept) > 12 else ''))
                 if lz['fuera']: fa.append(f'{preset}: {lz["fuera"]} elementos salen del lienzo')
             nav.close()
     finally:
@@ -98,6 +128,7 @@ def main():
         res['P6']['parcial'] = 'solo P6a (lienzo); P6b (edición reversible) no corrió'
     for g in ('P6', 'P7'):
         print(g, res[g].get('estado') or ('PASA' if not res[g]['fallas'] else f'FALLA ({len(res[g]["fallas"])})'), res[g].get('parcial', ''))
+        for x in res[g].get('aceptados_estado_inicial', []): print('  (aceptado, estado inicial sin scripts)', x[:300])
         for x in res[g]['fallas'][:15]: print('  -', x)
 
 
