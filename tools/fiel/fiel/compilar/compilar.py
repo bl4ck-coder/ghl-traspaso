@@ -783,7 +783,10 @@ def _reescribir_selector(sel, pfx=PFX):
     primero = toks[0][1]
     if re.match(r'^body\b', primero):
         resto_c = primero[4:]
-        base = pfx + reescribir_compuesto(resto_c) if resto_c else pfx
+        # M10 (r5): `body …` pesa (0,0,1) de tipo en la fuente; `#preview-container` (un div) lo pierde y empata con reglas
+        # sin body (termómetro .escala>.tramo:hover transparente). Con M10=1 la preview usa `div#preview-container`.
+        p0 = 'div' + pfx if (pfx == PFX and len(toks) > 1 and os.environ.get('M10', '1') == '1') else pfx  # solo `body X` (body solo no compite)
+        base = p0 + reescribir_compuesto(resto_c) if resto_c else p0
         cola = ''.join((' ' if c == ' ' else c) + x for c, x in toks[1:])
         if cola:
             return cab + base + ' ' + reescribir_relativo(re.sub(r'^\s*[>+~]?\s*', '', cola)) if toks[1][0] == ' ' \

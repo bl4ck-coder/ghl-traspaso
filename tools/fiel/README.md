@@ -61,6 +61,8 @@ Una página es «fiel» solo cuando pasan P1–P8 en los tres anchos, en el borr
 ## Versiones
 - `fiel/compilar/atomos.py` es la versión **A7d** de los átomos del lienzo (la que está en los borradores desde C14; en el caso original vivía congelada como `fiel/lienzo/atomos.L05-A7d.py` mientras LIENZO seguía editando la suya). Para probar otra sin tocar esta: `ATOMOS_ARCHIVO=<ruta> bash fiel/compilar/pasar.sh <pagina>`.
 - `compilar.py` es la v2 (C12: `compilar_r3.py` quedó como atajo que importa sin parchear) con el gancho de átomos de LIENZO (`atomos.enganchar`), `ATOMOS_PY` = páginas con átomos, `PIEZAS=1`.
+- `fiel/lienzo/atomos.A11.py` es la versión **A11** de los átomos (sha del original c705ae991540): la que tienen tensiómetro y las 4 gracias en sus borradores (C21/C24: P1/P2/P3/P5/P8 a 1920 y 390 en el borrador real; P6a = 0 en la ORQ del LIENZO, L09). Se usa con `ATOMOS_ARCHIVO=fiel/lienzo/atomos.A11.py bash fiel/compilar/pasar.sh <pagina>`; el resto de las páginas sigue en A7d hasta su turno.
+- `compilar.py` trae **M10** prendido por defecto (C25): una regla de la fuente `body X` se reescribe como `div#preview-container X` para no perder la especificidad de tipo; 10 de 14 páginas compilan byte a byte igual que sin M10. Para apagarlo: `M10=0`.
 - `fiel/runtime/isla.js` es la isla v6 (M08).
 
 ## Qué cambiar para otro sitio
