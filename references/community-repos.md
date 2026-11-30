@@ -20,7 +20,7 @@ Full detail with repo, path, line and quote: `<expediente local>/38-repos-ghl/SI
 - Cloudflare 1010 without UA + `sec-ch-ua` + Referer + Origin; autosave wants `Origin: page-builder.leadconnectorhq.com` [reportado, `<expediente local>/38-repos-ghl/informes/grupo-1.md`; not tested by us: our `tools/fiel/comun/api.cjs` sidesteps it by calling `fetch` from inside an open builder tab, so the browser sends its own headers].
 
 ## Ban risk (checked 24/11/2026)
-- No public report found of an account suspended for automating the page builder. Reported suspensions are messaging/spam, billing, Twilio/A2P and Meta.
+- [no encontrado, as of the 24/11 survey `<expediente local>/38-repos-ghl/`] No public report found of an account suspended for automating the page builder. Reported suspensions are messaging/spam, billing, Twilio/A2P and Meta.
 - Paid cloner extensions that write pages into the builder are sold openly (Super Cloner by AllThingsGHL, GHL Cloner on Chrome/Edge stores, Funnel Cloner Pro, Clone2GHL).
 - ToS: suspension at sole discretion; excessive API use can lose API access; a breaching sub-account can escalate to the agency account.
 - There is no honest numeric probability. Lowest-exposure order: driving the real editor in the user's own session at human pace < reusing the open builder's own requests (Clone2GHL style) < a script calling the internal API with copied tokens.
