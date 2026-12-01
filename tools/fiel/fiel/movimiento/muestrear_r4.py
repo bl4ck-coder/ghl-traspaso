@@ -76,8 +76,12 @@ MUESTRA = r"""(args) => {
   o.scr = [...document.querySelectorAll('.nota, .h-placa, .r6-placa, .recorrido .ficha, .recorrido .fin, .velo, .cielo, .halo, .sirve-foto img')]
     .filter(e => !e.closest('.fiel-isla')).map(e => { const c = getComputedStyle(e);
       // r5: con un @keyframes infinito corriendo, el transform depende del reloj (lo mide la familia anims): no se compara
-      const bucle = e.getAnimations().some(a => a.playState === 'running' && a.effect && a.effect.getComputedTiming().iterations === Infinity);
-      return [ix(e), r2(+c.opacity), bucle ? 'bucle' : (c.transform === 'none' ? '' : c.transform.replace(/\s/g, '').slice(0, 70)), c.borderTopLeftRadius]; });
+      const bucles = e.getAnimations().filter(a => a.playState === 'running' && a.effect && a.effect.getComputedTiming().iterations === Infinity);
+      const bucle = bucles.length > 0;
+      // t8 (V44): si el bucle también anima la opacidad (cuidadores: .halo de hilo.js, det-halo 0,9→0), la opacidad depende
+      // del reloj igual que el transform: va -1 en los dos lados (que el keyframe corra lo mide la familia anims)
+      const opBucle = bucles.some(a => { try { return a.effect.getKeyframes().some(k => 'opacity' in k); } catch (x) { return false; } });
+      return [ix(e), opBucle ? -1 : r2(+c.opacity), bucle ? 'bucle' : (c.transform === 'none' ? '' : c.transform.replace(/\s/g, '').slice(0, 70)), c.borderTopLeftRadius]; });
   // r5 · figuras de hilo.js (.detalle-capa): alto de la capa, cantidad de formas y avance del trazo (1 − dashoffset/L,
   // promedio; 1 si ya quedó .vivo). La geometría (todos los números de d/cx/cy/x/y/width/height/r) solo en la muestra
   // «fin»: así se ve una figura dibujada para otra caja (I16.2: capa 1349 contra 569 px, 12 formas distintas), que antes
@@ -119,6 +123,8 @@ MUTAR = {
     'fig': "const _gf=Element.prototype.getBoundingClientRect;Element.prototype.getBoundingClientRect=function(){const b=_gf.call(this);if(this.classList&&this.classList.contains('detalle-host'))return new DOMRect(b.x,b.y,b.width,b.height+600);return b};",
     # r5: WebGL congelado (no dibuja más después de montar)
     'webgl0': "for(const P of [window.WebGLRenderingContext,window.WebGL2RenderingContext])if(P){P.prototype.drawArrays=function(){};P.prototype.drawElements=function(){};}",
+    # t8: lienzos 2D congelados 1,5 s después de cargar (dejan de dibujar; quedan con el último cuadro)
+    'canvas0': "setTimeout(()=>{const P=CanvasRenderingContext2D.prototype;for(const k of ['clearRect','fillRect','strokeRect','fill','stroke','drawImage','fillText','strokeText','putImageData'])P[k]=function(){};},1500);",
     # r5: la fuente sin reglas :focus / :focus-visible
     'sinfoco': "addEventListener('load',()=>{const w=L=>{for(let i=L.length-1;i>=0;i--){const r=L[i];if(r.cssRules&&!r.selectorText){try{w(r.cssRules)}catch(e){}}else if(r.selectorText&&/:focus/.test(r.selectorText)){r.parentStyleSheet?r.parentStyleSheet.deleteRule(i):r.parentRule.deleteRule(i)}}};for(const s of document.styleSheets){try{w(s.cssRules)}catch(e){}}});",
     'titulo0': "const _g=Element.prototype.getBoundingClientRect;Element.prototype.getBoundingClientRect=function(){if(/^H[12]$/.test(this.tagName))return new DOMRect(0,0,0,0);return _g.call(this)};",
@@ -170,6 +176,7 @@ def recorrer(pg, url, mutar=None, reducido=False, sels_hover=None):
     pg.wait_for_timeout(1500); foto('fin')
     inter = interaccion(pg, sels_hover)
     inter['webgl'] = webgl_vivo(pg)
+    inter['lienzo2d'] = canvas_vivo(pg)
     inter['foco'] = foco_teclado(pg)
     pg.evaluate('window.scrollTo({top:0,behavior:"instant"})'); pg.wait_for_timeout(800); foto('arriba')
     return {'muestras': muestras, 'errores': errs, 'red': sorted(set(red)), 't_listo': round(t_listo), 'inter': inter}
@@ -196,6 +203,38 @@ ELEGIR_HOVER = r"""(sels) => { const L = [];
   window.__hv = L.slice(0, 24).map(x => x[2]); return L.slice(0, 24).map(x => [x[0], x[1]]); }"""
 
 
+def canvas_vivo(pg, n_fotos=6, paso=250):
+    """t8 (V44) · lienzos 2D: ¿se mueven MIENTRAS SE VEN? Antes se miraba el hash 16x16 en las 6 últimas muestras del
+    recorrido (s11.2…fin, arriba), con todos los lienzos FUERA de pantalla: detalles.js/equipo.js los pausan con un
+    IntersectionObserver, así que «anima» dependía solo de si en «arriba» quedaba otro cuadro. Y el «canvas #1» de
+    cuidadores es la seda r8-seda, que es WebGL: drawImage de un WebGL sin preserveDrawingBuffer da vacío casi siempre y
+    a veces el cuadro real (según en qué momento cae la lectura) → True vs False y False vs True con la misma página. Ahora: cada lienzo 2D visible (>= 40x40, fuera de la isla) se centra en pantalla,
+    se espera 600 ms y se sacan n_fotos hashes de TODOS sus píxeles (getImageData a resolución real: un trazo fino no
+    desaparece al bajar a 16x16) cada `paso` ms. Se mueve = 2 o más cambios entre fotos seguidas. Los WebGL los mide webgl_vivo (captura de pantalla)."""
+    out = []
+    try:
+        n = pg.evaluate("""() => { window.__c2 = [...document.querySelectorAll('canvas')].filter(c => { const r = c.getBoundingClientRect();
+            if (r.width < 40 || r.height < 40 || c.width < 2 || c.height < 2 || c.closest('.fiel-isla')) return false;
+            let x = null; try { x = c.getContext('2d'); } catch (e) { x = null; } return !!x; }); return __c2.length; }""")
+        HASH = """(i) => { const c = __c2[i]; let h = 2166136261 >>> 0; try { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+            for (let k = 0; k < d.length; k += 4) { if (!d[k + 3]) continue; h = Math.imul(h ^ (k * 31 + d[k] + d[k + 1] * 3 + d[k + 2] * 7 + d[k + 3] * 11), 16777619) >>> 0; } } catch (e) { return -1; } return h; }"""
+        for i in range(min(n, 12)):
+            pg.evaluate('(i) => __c2[i].scrollIntoView({block: "center", behavior: "instant"})', i); pg.wait_for_timeout(600)
+            hs = []
+            for k in range(n_fotos):
+                if k: pg.wait_for_timeout(paso)
+                hs.append(pg.evaluate(HASH, i))
+            sec = pg.evaluate('(i) => { const T = ' + TOPS + '; const s = __c2[i].closest(document.querySelector("#preview-container") ? ".c-section" : "body > header, main > section, body > footer"); return T.indexOf(s); }', i)
+            # cambios entre fotos seguidas: un lienzo que se mueve cambia en casi todas (~33 cuadros/s); uno quieto puede
+            # cambiar UNA vez si el ResizeObserver de la página le reasigna el ancho al volver a la vista (eso lo borra):
+            # medido con la mutación canvas0 en cuidadores (2 hashes distintos, 1 cambio). Se mueve = 2 o más cambios.
+            cambios = sum(1 for u, v in zip(hs, hs[1:]) if u != v)
+            out.append([sec, cambios >= 2, cambios])
+    except Exception as e:
+        out.append(['error', str(e)[:80]])
+    return out
+
+
 def webgl_vivo(pg):
     """r5 · lienzos WebGL (bolso 3D y agua del Kit, seda/héroe de ronda8): drawImage no los lee (sin preserveDrawingBuffer
     el hash da 0 en todas las muestras, medido en kit), así que solo se veía que existían. Para cada canvas visible cuyo
@@ -204,8 +243,11 @@ def webgl_vivo(pg):
     out = []
     try:
         n = pg.evaluate("""() => { window.__gl = [...document.querySelectorAll('canvas')].filter(c => { const r = c.getBoundingClientRect(); if (r.width < 40 || r.height < 40 || c.closest('.fiel-isla')) return false;
-            let h = 0; try { const k = document.createElement('canvas'); k.width = 8; k.height = 8; const x = k.getContext('2d'); x.drawImage(c, 0, 0, 8, 8); const d = x.getImageData(0, 0, 8, 8).data; for (let i = 0; i < d.length; i++) h += d[i]; } catch (e) { h = -1; }
-            return h === 0; }); return __gl.length; }""")
+            // t7 (M19): solo lienzos con contexto WebGL. Antes se elegían por «hash 8x8 = 0», y un lienzo 2D animado con trazos
+            // finos (héroe de las fichas: .heroe-trazo) a veces da 0 al bajarlo a 8x8 → se colaba como WebGL en un lado y no en
+            // el otro (oxímetro 390: [] vs [[1, True]]). getContext('2d') devuelve null si el lienzo ya es WebGL.
+            let gl = false; try { gl = c.getContext('2d') === null; } catch (e) { gl = false; }
+            return gl; }); return __gl.length; }""")
         for i in range(min(n, 6)):
             pg.evaluate('(i) => __gl[i].scrollIntoView({block: "center", behavior: "instant"})', i); pg.wait_for_timeout(600)
             bb = pg.evaluate('(i) => { const r = __gl[i].getBoundingClientRect(); return {x: Math.max(0, r.x), y: Math.max(0, r.y), width: Math.min(r.width, innerWidth), height: Math.min(r.height, innerHeight)}; }', i)
@@ -493,9 +535,16 @@ def comparar(A, B, tol):
     ka = [len({tuple(c[2] for c in s['canvas'])[i] if i < len(s['canvas']) else None for s in ma[-6:]}) for i in range(max((len(s['canvas']) for s in ma), default=0))]
     kb = [len({tuple(c[2] for c in s['canvas'])[i] if i < len(s['canvas']) else None for s in mb[-6:]}) for i in range(max((len(s['canvas']) for s in mb), default=0))]
     if len(ka) != len(kb): f('canvas', f'canvas {len(ka)} vs {len(kb)}')
-    else:
-        for i, (x, y) in enumerate(zip(ka, kb)):
+    elif not ((A.get('inter') or {}).get('lienzo2d') is not None and (B.get('inter') or {}).get('lienzo2d') is not None):
+        for i, (x, y) in enumerate(zip(ka, kb)):   # corridas viejas sin lienzo2d: criterio de antes
             if (x > 1) != (y > 1): f('canvas', f'canvas #{i} anima: {x > 1} vs {y > 1}')
+    # t8 (V44): lienzos 2D medidos centrados en pantalla (canvas_vivo): misma sección y mismo «se mueve»
+    la, lb = (A.get('inter') or {}).get('lienzo2d'), (B.get('inter') or {}).get('lienzo2d')
+    if la is not None and lb is not None:
+        if [x[0] for x in la] != [y[0] for y in lb]: f('canvas', f'lienzos 2D por sección {[x[0] for x in la]} vs {[y[0] for y in lb]}')
+        else:
+            for i, (x, y) in enumerate(zip(la, lb)):
+                if x[1] != y[1]: f('canvas', f'lienzo 2D #{i} (sección {x[0]}) se mueve a la vista: {x[1]} vs {y[1]} (cuadros distintos {x[2]} vs {y[2]})')
     import re as _re1
     ia, ib = A.get('inter') or {}, B.get('inter') or {}
     for x, y in zip(ia.get('hover', []), ib.get('hover', [])):

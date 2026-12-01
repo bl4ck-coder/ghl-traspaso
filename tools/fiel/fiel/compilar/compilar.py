@@ -134,11 +134,19 @@ def solo_frase(e):
     return True
 
 
+CTRL = ('input', 'label', 'select', 'textarea', 'button')
+# D29 (Nacho 30/11 21:25) · C1: un control de formulario vuelve átomo SOLO al elemento que lo tiene como hijo directo
+# (nav con la casilla del menú, label con su input) o al propio <form> (ya en ATOMICO). Un contenedor con un formulario
+# más abajo pasa a ser contenedor nativo y sus textos salen nativos (kit comprar: «Cuánto cuesta» c-heading).
+# Apagado por defecto (C1=0 = regla de siempre: cualquier descendiente). Prototipo: fiel/r5/editables/compilar_c1.py.
+C1 = os.environ.get('C1', '0') == '1'
+
+
 def tipo(e):
     """'img' | 'texto' | 'atomo' | 'cont'"""
     n = e.name
     if n == 'img': return 'img'
-    if n in ATOMICO or e.find(['input', 'label', 'select', 'textarea', 'button']): return 'atomo'
+    if n in ATOMICO or (any(c.name in CTRL for c in hijos(e)) if C1 else e.find(list(CTRL))): return 'atomo'
     if n in TXT and solo_frase(e): return 'texto'
     if n in LISTA and hijos(e) and all(c.name == 'li' and not c.attrs and solo_frase(c) for c in hijos(e)) \
             and not texto_directo(e): return 'texto'
@@ -1111,6 +1119,15 @@ def main():
             pd['trackingCode'] = {'headerCode': rt.get('headerCode', ''), 'footerCode': rt.get('footerCode', '')}
         else:
             log.append('sin runtime de MOVIMIENTO todavía')
+    # D27/D28 · opción D (preguntas frecuentes con nivel elegible + respuestas abiertas en el lienzo). FAQ_D apagado
+    # por defecto: sin la variable esta página sale byte a byte como antes. Ver faq_d.py.
+    import faq_d
+    if a.pagina in faq_d.paginas():
+        if rt is None:
+            log.append('FAQ_D: sin isla → opción D NO aplicada')
+        else:
+            css, _ms = faq_d.aplicar(a.pagina, pd, css)
+            log.append(f'FAQ_D: {len(_ms)} preguntas con rearmado')
     errores = validar(C, pd, puestos)
     sal = Path(a.salida); sal.mkdir(parents=True, exist_ok=True)
     (sal / f'{a.pagina}.json').write_text(json.dumps({'pageData': pd}, ensure_ascii=False, indent=1), encoding='utf-8')

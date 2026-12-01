@@ -1,4 +1,4 @@
-// VERIFICADOR · R5b (D23/H13) · rasgos de presentación «en reposo» de una página GHL, iguales en la preview y en el lienzo
+// VERIFICADOR · R5b (D23/H13; t23: + formularios D30) · rasgos de presentación «en reposo» de una página GHL, iguales en la preview y en el lienzo
 // del editor: secciones, textos (caja, líneas, tipografía, color), imágenes (caja, recorte) y cards (fondo, borde, radio,
 // sombra). Uso: definir y llamar window.__rasgos(raiz) con raiz = document (preview) o #previewer (editor).
 // Todo relativo a la caja de la sección (las secciones se emparejan por id). Solo lectura.
@@ -45,8 +45,26 @@ window.__rasgos = (raiz) => {
         const cbl = parseFloat(cc.borderLeftWidth) || 0, cbt = parseFloat(cc.borderTopWidth) || 0;
         x = q.left !== 'auto' ? cr.left + cbl + parseFloat(q.left) : cr.right - (parseFloat(cc.borderRightWidth) || 0) - parseFloat(q.right) - w;
         y = q.top !== 'auto' ? cr.top + cbt + parseFloat(q.top) : cr.bottom - (parseFloat(cc.borderBottomWidth) || 0) - parseFloat(q.bottom) - h;
+      } else if (/grid/.test(cs.display) && /^\d+$/.test(q.gridRowStart) && /^\d+$/.test(q.gridColumnStart)) {
+        // t16 (D28): pseudo estático que es una celda de grilla (ícono de la pregunta abierta, faq_abiertas.py) → su caja
+        // sale de las pistas RESUELTAS de la grilla (getComputedStyle da px), no de la esquina del contenido (antes: Δy +58).
+        const pistas = t => t.split(/\s+/).map(parseFloat).filter(v => !isNaN(v));
+        const cols = pistas(cs.gridTemplateColumns), rows = pistas(cs.gridTemplateRows);
+        const cg = parseFloat(cs.columnGap) || 0, rg = parseFloat(cs.rowGap) || 0;
+        const ci = +q.gridColumnStart - 1, ri = +q.gridRowStart - 1;
+        if (ci < cols.length && ri < rows.length) {
+          const cx = rr.left + bl + parseFloat(cs.paddingLeft) + cols.slice(0, ci).reduce((m, v) => m + v + cg, 0);
+          const cy = rr.top + bt + parseFloat(cs.paddingTop) + rows.slice(0, ri).reduce((m, v) => m + v + rg, 0);
+          const al = q.alignSelf === 'auto' || q.alignSelf === 'normal' ? cs.alignItems : q.alignSelf;
+          const ju = q.justifySelf === 'auto' || q.justifySelf === 'normal' ? cs.justifyItems : q.justifySelf;
+          const off = (modo, libre) => /center/.test(modo) ? libre / 2 : /end/.test(modo) ? libre : 0;
+          x = cx + off(ju, cols[ci] - w); y = cy + off(al, rows[ri] - h);
+        } else { x = rr.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight) - w; y = rr.bottom - parseFloat(cs.borderBottomWidth) - parseFloat(cs.paddingBottom) - h; }
       } else if (ps === '::before') { x = rr.left + bl + parseFloat(cs.paddingLeft); y = rr.top + bt + parseFloat(cs.paddingTop); }
-      else { x = rr.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight) - w; y = rr.bottom - parseFloat(cs.borderBottomWidth) - parseFloat(cs.paddingBottom) - h; }
+      else { x = rr.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight) - w; y = rr.bottom - parseFloat(cs.borderBottomWidth) - parseFloat(cs.paddingBottom) - h;
+        // t18 (LIENZO, cu-4): ::after estático que es ítem de una fila flex (align-items/align-self center) → centrado en la caja de contenido
+        if (/flex/.test(cs.display) && !/column/.test(cs.flexDirection)) { const al = q.alignSelf === 'auto' || q.alignSelf === 'normal' ? cs.alignItems : q.alignSelf;
+          if (/center/.test(al)) { const ct = rr.top + bt + parseFloat(cs.paddingTop), cb = rr.bottom - parseFloat(cs.borderBottomWidth) - parseFloat(cs.paddingBottom); y = ct + (cb - ct - h) / 2; } } }
       const box = rel(b, [x - R0.left, y - R0.top + sy, w, h].map(r1));
       const u = urlDe(q.backgroundImage) || urlDe(q.content) || urlDe(q.maskImage || q.webkitMaskImage);
       if (u) {  // la imagen dibujada: si background-size es en px, su caja centrada según background-position (aprox)
@@ -109,9 +127,26 @@ window.__rasgos = (raiz) => {
     const tieneBorde = /[1-9]/.test(bw) && cs.borderTopStyle + cs.borderBottomStyle + cs.borderLeftStyle !== 'nonenonenone';
     const sombra = cs.boxShadow !== 'none' ? cs.boxShadow : '';
     if (!(tieneBg || tieneBgi || tieneBorde || sombra)) continue;
-    cards.push({k: enRT(e) ? 'rt' : firma(e), b, box: rel(b, caja(e)), bg: tieneBg ? bg : '', bgi: tieneBgi ? bgi.replace(/url\([^)]*\/([^/)"']+)["']?\)/g, 'url($1)').slice(0, 160) : '',
+    // t16 (D28): barras finas de color sólido dibujadas con ::before/::after del propio elemento (la cruz 14×2 del ícono
+    // de la pregunta): no son cards (< 4 px), pero el lienzo puede dibujar lo mismo como linear-gradient → se anotan.
+    const barras = [];
+    for (const ps of ['::before', '::after']) { const q = getComputedStyle(e, ps);
+      if (!q.content || q.content === 'none' || q.content === 'normal' || q.display === 'none') continue;
+      const w = parseFloat(q.width), h = parseFloat(q.height), c = q.backgroundColor;
+      if (w > 0 && h > 0 && Math.min(w, h) < 4 && q.backgroundImage === 'none' && c && !/rgba\(0, 0, 0, 0\)|transparent/.test(c)) barras.push(c); }
+    cards.push({k: enRT(e) ? 'rt' : firma(e), b, box: rel(b, caja(e)), barras: barras.sort(), bg: tieneBg ? bg : '', bgi: tieneBgi ? bgi.replace(/url\([^)]*\/([^/)"']+)["']?\)/g, 'url($1)').slice(0, 160) : '',
       borde: tieneBorde ? bw + ' ' + cs.borderTopColor : '', radio: cs.borderRadius, sombra});
   }
+  // t23 (D30): formularios NATIVOS de GHL (elemento c-form). En el lienzo son un iframe de alto fijo; en la preview, el widget
+  // real. Se anotan con su caja, su columna (id) y la primera caja con ancho de la columna hacia arriba (en el lienzo la
+  // c-column puede ser display:contents). Solo agrega la clave «formularios»; nada más cambia.
+  const formularios = [...raiz.querySelectorAll('.c-form')].filter(e => !e.parentElement.closest('.c-form') && sec(e) >= 0).map(e => {
+    const b = sec(e), c0 = e.closest('.c-column'); let x = c0;
+    while (x && x.getBoundingClientRect().width < 1) x = x.parentElement && x.parentElement.closest('.c-column, .c-row, .c-section');
+    return {id: e.id, b, box: rel(b, caja(e)), colId: c0 ? c0.id : '', col: x ? rel(b, caja(x)) : null,
+      colTipo: x ? (x.classList.contains('c-column') ? 'columna' : x.classList.contains('c-row') ? 'fila' : 'seccion') : '',
+      iframe: !!e.querySelector('iframe'), widget: !!e.querySelector('.form-builder--wrap')};
+  });
   return {ancho: r1(R0.width), secciones: secs.map((s, i) => ({i, id: s.id, box: bc[i], bg: getComputedStyle(s).backgroundColor,
-    bgi: getComputedStyle(s).backgroundImage.replace(/url\([^)]*\/([^/)"']+)["']?\)/g, 'url($1)').slice(0, 160)})), textos, imgs, cards};
+    bgi: getComputedStyle(s).backgroundImage.replace(/url\([^)]*\/([^/)"']+)["']?\)/g, 'url($1)').slice(0, 160)})), textos, imgs, cards, formularios};
 };

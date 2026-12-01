@@ -32,10 +32,16 @@ def main(pags):
         for nom, f in (('salida', P / f'fiel/compilar/salida/{p}.json'), ('ghl', S / f'{p}-post.json')):
             if not f.exists():
                 fila.append(f'{nom}=sin archivo'); mal += 1; continue
-            i = islas(json.loads(f.read_text(encoding='utf-8'))['pageData'])
+            pd = json.loads(f.read_text(encoding='utf-8'))['pageData']
+            i = islas(pd)
             ok = len(i) == 1 and i[0] == rt
+            d = ''
+            if not ok and len(i) == 1:   # opción D (FAQ_D): la isla = runtime + faq-rearmar.js primero en headInline
+                sys.path.insert(0, str(P / 'fiel/compilar')); import faq_d
+                ms = faq_d.moldes(pd)
+                if ms and i[0] == faq_d.insertar_js(rt, faq_d.js_con(ms)): ok, d = True, f'+D{len(ms)}'
             mal += not ok
-            fila.append(f'{nom}={"OK" if ok else "MAL"}({len(i)})')
+            fila.append(f'{nom}={"OK" if ok else "MAL"}{d}({len(i)})')
         print(' · '.join(fila))
     sys.exit(1 if mal else 0)
 

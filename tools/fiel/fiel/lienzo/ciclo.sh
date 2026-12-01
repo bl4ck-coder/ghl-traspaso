@@ -47,6 +47,10 @@ if [[ " $* " == *" --fv "* ]]; then
 fi
 # tanda 8: en kit, árboles de las zonas abiertas (solo lectura)
 [ "$pag" = kit ] && [ -f fiel/lienzo/sondas-kit.sh ] && bash fiel/lienzo/sondas-kit.sh "$etq"
+# tanda 21: VOLCAR=section-a,section-b (variable de la línea de cola.txt) → árbol DOM real del lienzo de esas secciones (solo lectura)
+[ -n "${VOLCAR:-}" ] && VOLCAR="$VOLCAR" bash fiel/lienzo/volcar.sh "$etq"
+# tanda 24: REGLAS=section-x:.selector (variable de la línea de cola.txt) → reglas CSS y estilos computados reales (solo lectura)
+[ -n "${REGLAS:-}" ] && REGLAS="$REGLAS" bash fiel/lienzo/reglas.sh "$etq"
 # tanda 9 (30/11 04:5x): P6-plano (vara V32a del VERIFICADOR) en mi ORQ: rasgos del lienzo (solo lectura, ya con el lock del turno)
 # + juicio contra la preview de la ORQ (reposo y sin JS) → corridas/<etq>/p6-plano.txt
 O=${FIEL_SCRATCH:-${TMPDIR:-/tmp}/fiel}/lienzo/p6/$etq; mkdir -p "$O"
