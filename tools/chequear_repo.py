@@ -31,7 +31,10 @@ SECRETOS = [
 ]
 BINARIOS = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.pdf', '.zip', '.woff', '.woff2', '.mp4', '.webm'}
 DOCS = ['SKILL.md', 'README.md']
-RAICES = ('references/', 'scripts/', 'templates/', 'tools/')
+RAICES = ('references/', 'scripts/', 'templates/', 'tools/', 'engine/', 'catalog/', 'tests/')
+LEGADO_VETADO = [
+    ('legacy-client', r'\bADICIO_PAGO\b|\bATOMOS_DEF\b|Bricolage Grotesque|<expediente local>|\bHermes\b|:9333\b'),
+]
 
 
 def archivos(raiz, diff=None):
@@ -160,6 +163,22 @@ def chequear_forma(raiz):
     return malos
 
 
+def chequear_legado(raiz, lista):
+    hall = []
+    pats = [(n, re.compile(p)) for n, p in LEGADO_VETADO]
+    for rel in lista:
+        norm = rel.replace('\\', '/')
+        if not (norm.startswith('engine/') or norm.startswith('catalog/')):
+            continue
+        t = (raiz / rel).read_text(encoding='utf-8', errors='replace')
+        for i, ln in enumerate(t.split('\n'), 1):
+            for n, p in pats:
+                m = p.search(ln)
+                if m:
+                    hall.append(f'{rel}:{i}: {n}: {m.group(0)}')
+    return hall
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--raiz', default=str(Path(__file__).resolve().parents[1]))
@@ -180,6 +199,7 @@ def main():
     rotas, n = chequear_rutas(raiz)
     res['c rutas nombradas en la documentación'] = rotas
     res['d scripts/revisar_forma_ghl.py'] = chequear_forma(raiz)
+    res['e cero hardcodes legados en engine/ y catalog/'] = chequear_legado(raiz, todos)
     ok = True
     print(f'raíz {raiz} · {len(lista)} archivos escaneados (a) · {len(todos)} en el árbol · {n} rutas citadas · {len(ids_reales)} ids reales de --ids')
     for k, v in res.items():

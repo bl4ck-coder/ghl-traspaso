@@ -1,0 +1,31 @@
+{
+  "name": "ghl-traspaso",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Compilador universal TipTap-canonico para pasar paginas a GoHighLevel 100 % editables sin romper el diseno.",
+  "scripts": {
+    "test": "node tests/test_v2.mjs",
+    "check": "python scripts/check.py",
+    "cli": "node engine/cli.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@tiptap/core": "2.27.3",
+    "@tiptap/extension-bullet-list": "2.27.3",
+    "@tiptap/extension-code": "2.27.3",
+    "@tiptap/extension-font-family": "2.27.3",
+    "@tiptap/extension-highlight": "2.27.3",
+    "@tiptap/extension-link": "2.27.3",
+    "@tiptap/extension-list-item": "2.27.3",
+    "@tiptap/extension-subscript": "2.27.3",
+    "@tiptap/extension-superscript": "2.27.3",
+    "@tiptap/extension-underline": "2.27.3",
+    "@tiptap/starter-kit": "2.27.3",
+    "css-tree": "^3.1.0",
+    "jsdom": "^26.1.0",
+    "playwright-core": "^1.52.0"
+  }
+}

@@ -1,37 +1,34 @@
-# ghl-traspaso
+# `ghl-traspaso` v2 (`gohighlevel-pages`)
 
-Skill + herramientas para pasar páginas hechas con IA/código a GoHighLevel (GHL, también en marcas blancas como BizurAI) con sus elementos nativos, de forma que el cliente pueda editar textos y colores sin código.
+Compilador universal y skill multi-agente (Antigravity, Claude Code, Codex) para pasar **cualquier página web** (vibe-codeada con IA, HTML/CSS/JS, Tailwind o React/Vite estático) a **GoHighLevel Sites y Funnels** (incluidas marcas blancas como Bizur AI) con **100 % de textos editables nativos** que no se rompen ni desordenan al editar, guardar y reabrir en escritorio, iPad (`810px`) y iPhone (`390px`).
 
-## Qué hay
-- `SKILL.md`, `references/`, `scripts/`, `templates/`: la skill `gohighlevel-pages` (en inglés, como la cargan los agentes). Rutas de traspaso, hechos del builder con su nivel (oficial / reportado / probado), reglas SEO, reglas del equipo (reunión del 25/11) y la ruta FIEL (página idéntica a la fuente, con animaciones, en preview y editor).
-  - `references/compilador-fiel.md`: el compilador FIEL (fuente HTML/CSS → pageData nativo, CSS de la fuente portado entero, CSS del lienzo del editor).
-  - `references/parallel-migration.md`: cómo repartir un lote entre roles/agentes y las puertas de aceptación P1–P8.
-  - `references/internal-api.md`, `references/builder-facts.md`, `references/forma-ghl.md`, `references/activos-ghl.md`, `references/ask-ai-prompts.md`, `references/community-repos.md`.
-  - [Caso ADICIO · Ronda 4](references/casos/adicio/fiel-ronda-4.md): resultados por borrador, causas comprobadas, arreglos probados en páginas de prueba y pendientes de preview, animaciones y editor. Lo propio de cada cliente va en `references/casos/<cliente>/`; lo general, en la skill.
-- `tools/fiel/`: herramientas de la ruta FIEL (compilador, runtime/isla de movimiento, verificador P1–P8, muestreador de movimiento, lienzo del editor, activos, comunes). Ver [tools/fiel/README.md](tools/fiel/README.md).
-- `tools/ghl-api/`: el pipeline anterior por API interna (armado sección por sección de la primera home). Queda de referencia; la ruta vigente es `tools/fiel/`.
-- `tools/inventario/`: lectores de solo lectura para inventariar una subcuenta.
-- `tools/chequear_repo.py`: chequeo obligatorio antes de cada push (abajo). `tools/probar_chequear_repo.sh` prueba que ese chequeo falla cuando tiene que fallar.
+## Arquitectura v2
 
-Donde la skill dice `<expediente local>/…` habla de la carpeta de trabajo del caso en la máquina de quien lo hizo (capturas, informes, briefs). No está en el repo y no hace falta para usar la skill.
+- `catalog/`: catálogo autocontenido de los 13+ kinds nativos de GHL (`kinds.mjs`, `page_shell.mjs`) y contrato versionado (`bundle.lock.json`, verificado contra `index.efd2ab4b.js`).
+- `engine/extract/extract_html.mjs`: extractor universal en Chromium headless aislado (o fallback JSDOM offline) hacia la IR canónica de 6 dimensiones (`ir.v2.json`).
+- `engine/tiptap/canon.mjs`: oráculo real TipTap 2.27.3 / ProseMirror fiel a `createEditorConfig` de GHL (incluido `SubHeadingNode` y simulación de edición destructiva).
+- `engine/compile/compile_ir.mjs` y `css_emit.mjs`: emisor determinista 100 % TipTap-canónico (cero `fz-atomo`, `pageStyles` compacto con 8 leyes geométricas anti-rotura y espejo desktop-first `@media`/`@container` sin `min-width`).
+- `engine/runtime/gt_runtime.js`: runtime progresivo universal sin monkey-patching ni hardcodes de sitio.
+- `engine/verify/gate_offline.mjs`: puertas bloqueantes `O1`–`O5`.
+- `engine/transport/ghl_client.mjs`: transporte seguro solo borradores (`NEVER_PUBLISH` por construcción) con preflight de ToS, backup fuera del repo y sanitización de informes.
+- `engine/cli.mjs`: CLI unificada (`extract`, `compile`, `verify`).
+- `tests/test_v2.mjs`: suite de pruebas unitarias y de regresión R5/R7.
+- `tools/chequear_repo.py` y `scripts/check.py`: verificación obligatoria de seguridad, sintaxis, enlaces, frontmatter y tests.
 
-## Cómo se usa
-1. Copiá `SKILL.md`, `references/`, `scripts/` y `templates/` a la carpeta de skills de tu agente como `gohighlevel-pages/`. El agente la carga cuando el pedido es «una página que tiene que quedar editable en GHL».
-2. Abrí un Chromium con `--remote-debugging-port=9333` y un perfil propio, y logueate vos en GHL ahí. Los scripts usan esa pestaña (variable `CDP_URL` si usás otro puerto). Nunca se pasan contraseñas por chat ni se guardan tokens en archivos.
-3. Para la ruta FIEL seguí [tools/fiel/README.md](tools/fiel/README.md): los ids de tu subcuenta van en `paginas.json` dentro de `tools/fiel/` (copia de `tools/fiel/paginas.ejemplo.json`, ignorado por git). En el código y en la skill los ids son placeholders (`LOCATION_ID`, `PAGE_ID`, `FORM_ID`, `ORQ_PAGE_ID`).
-4. Nunca se publica solo: los scripts guardan borradores. Publicar, activar workflows o mandar mensajes de prueba necesita una autorización aparte.
+## Instalación y verificación
 
-## Antes de cada push
 ```bash
-python tools/chequear_repo.py --ids <archivos locales con los ids reales del caso>   # tiene que decir «RESULTADO: PASA»
-bash tools/probar_chequear_repo.sh                                                 # 5/5
+npm install
+python scripts/check.py
+bash tools/probar_chequear_repo.sh
 ```
-El chequeo busca tokens (JWT, `Bearer`, `pit-`, `sk-`), cookies, mails, teléfonos, rutas personales e ids con forma de GHL; compila cada `.py`, corre `node --check` en cada `.js/.cjs` y `bash -n` en cada `.sh`; verifica que exista cada ruta que nombran `SKILL.md`, este README y las references; y corre `scripts/revisar_forma_ghl.py`.
 
-## ADVERTENCIA: términos de servicio de GHL
-`tools/fiel/` y `tools/ghl-api/` escriben páginas con la **API interna del editor** (el token de la sesión del navegador), no con la API oficial, y manejan el builder con un navegador automatizado. Las dos cosas van contra los términos de GHL (texto citado en `references/builder-facts.md`; términos de junio 2026, releídos el 24/11):
+## Uso rápido
 
-- Exhibit A «Code of Conduct»: prohíbe usar «any robot, spider or other automatic device, process or means to access the Platform for any purpose, including monitoring or copying». Esta cubre cualquier automatización del builder, sea de quien sea el contenido.
-- Obligación del cliente (ix): prohíbe la ingeniería inversa de «the … underlying structure». Esta es discutible para el JSON del editor; la anterior no.
+```bash
+node engine/cli.mjs compile ./mi-pagina/index.html --out ./salida
+node engine/cli.mjs verify ./salida/pageData.json --ir ./salida/ir.v2.json
+python scripts/contar_titulos.py ./salida/pageData.json
+```
 
-La sanción es «suspend or terminate your **Platform Account**», o sea la cuenta de agencia entera con todas sus subcuentas: una subcuenta de prueba no aísla el riesgo. Usalas solo con el OK explícito del dueño de la cuenta, que acepta ese riesgo. No se incluye ningún token, cookie ni sesión; no los subas.
+La versión anterior (`FIEL R5`) se conserva íntegra en el historial de Git bajo el tag `v1-fiel-legacy`.

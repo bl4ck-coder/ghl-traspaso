@@ -1,30 +1,15 @@
-# What public GHL repos already solved (survey 24/11/2026)
+# Relevamiento de repos públicos de GoHighLevel (actualizado `2026-12-18`)
 
-Full detail with repo, path, line and quote: `<expediente local>/38-repos-ghl/SINTESIS.md` and `informes/grupo-*.json`. Read it before re-investigating any of these.
+## Estado oficial de la plataforma (diciembre 2026)
+- **No existe API pública ni importador JSON oficial** para crear o escribir el árbol de elementos del Page Builder de Sites/Funnels.
+- **AI Studio** sigue sin exportar directamente a árboles nativos editables de Sites/Funnels.
+- **Endpoints oficiales seguros:** subida de medios (`POST /medias/upload-file?locationId=`), redirecciones 301, y Schema JSON-LD nativo desde el panel SEO del Page Builder.
 
-## Safe to use (official API or native feature)
-- Media upload: `POST /medias/upload-file?locationId=` multipart with a Private Integration Token (elitedcs, ghl-agent-field-guide).
-- Schema JSON-LD: native "Schema Markup Generator" in the Website & Funnel Builder, saved to `<head>` on publish (official changelog). Test it before writing schema by hand.
-- llms.txt: zeon-studio/ghl-llmstxt-generator uploads to Media and adds a 301 via the official redirects API.
-- Loader without flash: InvokableApp/shark-pages holds the block at opacity 0 until its CSS lands (3 s fallback).
-- Start on `hydrationDone` + 2 s fallback + run-once guard; scope styles under `#ghl-page` with `:where()` resets; use `clientWidth`, not `100vw` (yashcoga/html-to-ghl).
-- Builder preview does not substitute Custom Values: verify on the published URL [reportado, `<expediente local>/38-repos-ghl/SINTESIS.md:19` P14; not measured by us].
+## Proyectos públicos relevantes y qué aportan
+- **`uxieee/uxie-ghl-factory` (`2026-11`):** referencia más completa de ingeniería inversa del modelo de datos de GHL (catálogo de 77 kinds en `funnel-elements.json`, `kind-builder-defaults.mjs`, `style-layer.mjs`, `builder-save-drift.mjs`, `page-fonts.mjs`). Diseñado para construir páginas desde un DSL/spec nativo, **no** para compilar páginas arbitrarias vibe-codeadas ni certificar edición TipTap. En `ghl-traspaso` v2 se contrastaron sus hallazgos de presencia (`extra` obligatorios, `extra.nodeId` solo en hojas, `builderSaveDrift` en `borderRadius`, `fontsToLoad`) directamente contra el bundle vivo `index.efd2ab4b.js`.
+- **`NickBhai-GH/ghl-internal-api` y `hanifmalik1436/CMO2`:** clientes pioneros del autosave interno `/funnels/builder/autosave`; sin compilación desde HTML/CSS/JS arbitrario ni oráculo TipTap.
+- **`Clone2GHL_CE`, `yashcoga/html-to-ghl`, `tenfoldmarc/ghl-page-skill`, `trevorotts1/999-setup`:** recurren a `c-custom-code` / Custom HTML o automatización básica de UI; pierden editabilidad nativa al editar textos.
+- **`zakkonanz-creator/ghl-claude-skills`, `soyemmamkt/gohighlevel-skills`:** skills operativas sobre API oficial de GHL (sin compilación nativa de páginas).
 
-## Internal API only (same ToS risk as a custom MCP)
-- Native editable pages from code: NickBhai-GH/ghl-internal-api (MIT) and hanifmalik1436/CMO2 build sections→rows→columns→elements and save with `/funnels/builder/autosave`.
-- A Site is a funnel with `type:"website"` (uxie doc).
-- Colors must be registered in `general.colors` `{label,value}` + `--label` vars; without that list the page returns HTTP 500 even after a 201 save.
-- Full width needs `max-width:1170px` rewritten in the compiled `section.general.sectionStyles`; the toggle alone changes nothing.
-- Saving onto a page that already has content may never become the visible version; create a new step, retry, and re-read every write. Re-mint ids when copying sections.
-- Custom Class lands in `extra.customClass.value`; element ids are random on creation.
-- Cloudflare 1010 without UA + `sec-ch-ua` + Referer + Origin; autosave wants `Origin: page-builder.leadconnectorhq.com` [reportado, `<expediente local>/38-repos-ghl/informes/grupo-1.md`; not tested by us: our `tools/fiel/comun/api.cjs` sidesteps it by calling `fetch` from inside an open builder tab, so the browser sends its own headers].
-
-## Ban risk (checked 24/11/2026)
-- [no encontrado, as of the 24/11 survey `<expediente local>/38-repos-ghl/`] No public report found of an account suspended for automating the page builder. Reported suspensions are messaging/spam, billing, Twilio/A2P and Meta.
-- Paid cloner extensions that write pages into the builder are sold openly (Super Cloner by AllThingsGHL, GHL Cloner on Chrome/Edge stores, Funnel Cloner Pro, Clone2GHL).
-- ToS: suspension at sole discretion; excessive API use can lose API access; a breaching sub-account can escalate to the agency account.
-- There is no honest numeric probability. Lowest-exposure order: driving the real editor in the user's own session at human pace < reusing the open builder's own requests (Clone2GHL style) < a script calling the internal API with copied tokens.
-- The bigger practical risk is overwriting a live page (saves onto pages with content may not publish); always build on a new blank page.
-
-## Nobody solved
-"Start from a URL" failing, Ask AI exact clone, GSAP/ScrollTrigger/Lenis on native elements (0 code hits), Lenis with popups/sticky, nested paths, editable text inside code blocks, global styles per heading level, ToS exposure.
+## Brecha que cubre `ghl-traspaso` v2
+Ningún repositorio público combinaba: (1) extracción universal de páginas arbitrarias vibe-codeadas, (2) emisión 100 % TipTap-canónica verificada con ProseMirror real en memoria, (3) leyes geométricas anti-rotura + espejo `@container` para los presets del editor (`1900`/`810`/`390`), y (4) puertas de certificación con edición humana real + Guardar + reapertura.

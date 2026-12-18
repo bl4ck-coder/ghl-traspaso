@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 2,
+  "verifiedDate": "2026-12-18",
+  "bundleAsset": "index.efd2ab4b.js",
+  "breakpoints": {
+    "mobileMin": 320,
+    "mobileMax": 767,
+    "tabletMin": 768,
+    "tabletMax": 1024,
+    "desktopMin": 1025,
+    "editorDefaults": {
+      "desktop": 1080,
+      "tablet": 810,
+      "mobile": 390
+    }
+  },
+  "requiredRootKeys": [
+    "sections",
+    "general",
+    "settings",
+    "pageStyles",
+    "fontsForPreview",
+    "trackingCode",
+    "popups",
+    "popupsList"
+  ],
+  "requiredExtraProps": {
+    "c-section": ["sticky", "visibility", "bgImage", "allowRowMaxWidth", "customClass"],
+    "c-row": ["visibility", "bgImage", "rowWidth", "customClass"],
+    "c-column": ["visibility", "bgImage", "columnLayout", "justifyContentColumnLayout", "alignContentColumnLayout", "forceColumnLayoutForMobile", "customClass", "elementVersion"],
+    "c-heading": ["visibility", "text", "mobileFontSize", "desktopFontSize", "typography", "inlineTypographies", "icon", "customClass", "elementVersion", "nodeId"],
+    "c-sub-heading": ["visibility", "text", "mobileFontSize", "desktopFontSize", "typography", "inlineTypographies", "icon", "customClass", "elementVersion", "nodeId"],
+    "c-paragraph": ["visibility", "text", "mobileFontSize", "desktopFontSize", "typography", "inlineTypographies", "icon", "customClass", "elementVersion", "nodeId"],
+    "c-bullet-list": ["visibility", "text", "itemSpacing", "mobileFontSize", "desktopFontSize", "typography", "icon", "inlineTypographies", "customClass", "elementVersion", "nodeId"],
+    "c-rich-text": ["visibility", "text", "itemSpacing", "mobileFontSize", "desktopFontSize", "typography", "inlineTypographies", "customClass", "elementVersion", "nodeId"],
+    "c-button": ["visibility", "text", "subText", "mobileFontSize", "desktopFontSize", "subTextDesktopFontSize", "subTextMobileFontSize", "typography", "iconStart", "iconEnd", "action", "visitWebsite", "downloadFile", "hideElements", "showElements", "scrollToElement", "phoneNumber", "emailAddress", "productId", "storeProductId", "storeProductPriceId", "storeCollectionId", "stepPath", "popupId", "customClass", "nodeId"],
+    "c-image": ["visibility", "imageActions", "visitWebsite", "downloadFile", "imageProperties", "customClass", "hideElements", "showElements", "scrollToElement", "phoneNumber", "emailAddress", "stepPath", "popupId", "elementVersion", "nodeId"],
+    "c-svg": ["visibility", "svgProperties", "svgImageActions", "visitWebsite", "downloadFile", "popupId", "customClass", "nodeId"],
+    "c-faq": ["faqType", "faqList", "typography", "inlineTypographies", "faqCustomOptions", "featureHeadlineDesktopFontSize", "featureHeadlineMobileFontSize", "desktopFontSize", "mobileFontSize", "visibility", "customClass", "elementVersion", "nodeId"],
+    "c-custom-code": ["visibility", "customCode", "customClass", "nodeId"],
+    "c-form": ["visibility", "formId", "action", "visitWebsite", "customClass", "nodeId"]
+  }
+}
