@@ -165,10 +165,13 @@ export function gateO2Census(pageData, sourceCensus = null) {
 
   let coverage = 1;
   const missing = [];
+  let formControlUnits = 0;
   if (Array.isArray(sourceCensus) && sourceCensus.length) {
     const corpus = emittedTexts.join(' ').toLowerCase().replace(/\s+/g, ' ');
+    const pageUnits = sourceCensus.filter((item) => item.source !== 'form-control');
+    formControlUnits = sourceCensus.length - pageUnits.length;
     let matched = 0;
-    for (const item of sourceCensus) {
+    for (const item of pageUnits) {
       const needle = String(item.text || '').toLowerCase().replace(/\s+/g, ' ').trim();
       if (!needle) continue;
       if (corpus.includes(needle)) {
@@ -177,12 +180,12 @@ export function gateO2Census(pageData, sourceCensus = null) {
         missing.push(item.text);
       }
     }
-    coverage = sourceCensus.length ? matched / sourceCensus.length : 1;
+    coverage = pageUnits.length ? matched / pageUnits.length : 1;
     if (missing.length) {
       warnings.push(`Census coverage ${(coverage * 100).toFixed(1)}% (${missing.length} unmatched units; e.g. "${missing[0].slice(0, 40)}")`);
     }
   }
-  return { gate: 'O2', ok: errors.length === 0, errors, warnings, emittedCount: emittedTexts.length, coverage };
+  return { gate: 'O2', ok: errors.length === 0, errors, warnings, emittedCount: emittedTexts.length, coverage, formControlUnits };
 }
 
 /** O3 — Real TipTap/ProseMirror fixed-point & destructive edit stress test on 100% of text nodes. */

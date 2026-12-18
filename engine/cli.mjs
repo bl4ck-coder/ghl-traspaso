@@ -53,8 +53,9 @@ async function main() {
   if (cmd === 'extract') {
     const input = args._[1];
     if (!input) throw new Error('Missing <input.html>');
-    const ir = await extractHtmlToIR(input, { rootDir: args.root, offlineDom: Boolean(args['offline-dom']) });
     const outPath = args.out ? path.resolve(args.out) : path.resolve('ir.v2.json');
+    const postersDir = path.join(path.dirname(outPath), 'posters');
+    const ir = await extractHtmlToIR(input, { rootDir: args.root, offlineDom: Boolean(args['offline-dom']), postersDir });
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
     fs.writeFileSync(outPath, JSON.stringify(ir, null, 2), 'utf8');
     console.log(JSON.stringify({ ok: true, outPath, sections: ir.sections.length, census: ir.evidence.census.length }, null, 2));
@@ -67,7 +68,8 @@ async function main() {
     const outDir = path.resolve(args.out || 'out');
     fs.mkdirSync(outDir, { recursive: true });
 
-    const ir = await extractHtmlToIR(input, { rootDir: args.root, offlineDom: Boolean(args['offline-dom']) });
+    const postersDir = path.join(outDir, 'posters');
+    const ir = await extractHtmlToIR(input, { rootDir: args.root, offlineDom: Boolean(args['offline-dom']), postersDir });
     const baseObj = readJsonIf(args.base);
     const baseDraft = baseObj?.pageData || baseObj || null;
     const assetsMap = readJsonIf(args.assets) || {};

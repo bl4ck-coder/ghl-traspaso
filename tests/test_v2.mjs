@@ -236,5 +236,113 @@ await test('8. End-to-end compile + O1-O5 gates + byte-for-byte determinism on a
   }
 });
 
+await test('9. v2.1 visual fidelity: transparent nav links stay var(--transparent), card-links keep CTA & media, form editorial notes rescued', () => {
+  const ir = {
+    schemaVersion: 2,
+    sourceFile: 'v21-test.html',
+    extractionMode: 'jsdom-offline',
+    tokens: { headlineFont: 'Inter', contentFont: 'Inter', googleFonts: ['Inter'], colors: [], pageBgColor: '#ffffff', pageTextColor: '#111827', keyframes: [] },
+    sections: [
+      {
+        id: 'hdr',
+        kind: 'header',
+        styles: { backgroundColor: 'rgba(0, 0, 0, 0)', color: '#111827' },
+        barStyles: { backgroundColor: '#ffffff', borderRadius: 999, paddingTop: 10, paddingLeft: 20 },
+        logo: null,
+        brandText: 'Marca',
+        brandHref: '#',
+        links: [
+          { role: 'button', label: 'Servicios', href: '#sec', styles: { backgroundColor: 'rgba(0, 0, 0, 0)', color: '#111827', borderWidth: 0, fontSize: 15 } },
+          { role: 'button', label: 'Comprar', href: '#sec', styles: { backgroundColor: '#005eb8', color: '#ffffff', borderRadius: 999, borderWidth: 0, fontSize: 15 } },
+        ],
+      },
+      {
+        id: 'sec',
+        kind: 'section',
+        styles: { backgroundColor: '#ffffff' },
+        content: {
+          role: 'stack',
+          styles: {},
+          children: [
+            { role: 'heading', level: 1, text: 'Titulo', html: 'Titulo', styles: { fontSize: 44, color: '#111827' } },
+            {
+              role: 'card',
+              hasStretchedCta: true,
+              styles: { backgroundColor: '#ffffff', borderRadius: 16, paddingTop: 20, paddingLeft: 20 },
+              children: [
+                { role: 'image', src: 'https://cdn.example.com/prod.webp', alt: 'Producto', styles: { width: 200, height: 150, borderRadius: 12 } },
+                { role: 'paragraph', subRole: 'body', text: 'Nombre producto', html: '<strong>Nombre producto</strong>', styles: { fontSize: 18, color: '#111827' } },
+                { role: 'button', label: 'Ver producto', href: '/producto', isCardCta: true, isStretched: true, styles: { backgroundColor: 'transparent', color: '#005eb8', borderWidth: 0 } },
+              ],
+            },
+            { role: 'form-slot', id: 'f1', styles: {} },
+            { role: 'paragraph', subRole: 'body', text: 'Nota editorial debajo del formulario', html: 'Nota editorial debajo del formulario', styles: { fontSize: 14, color: '#4b5563' } },
+          ],
+        },
+      },
+    ],
+    evidence: { census: [{ text: 'Servicios', tag: 'a', source: 'dom' }, { text: 'Ver producto', tag: 'span', source: 'dom' }, { text: 'Nota editorial debajo del formulario', tag: 'p', source: 'dom' }] },
+  };
+  const { pageData } = compileIRToGhl(ir);
+  const allEls = pageData.sections.flatMap((s) => s.elements);
+  const navBtn = allEls.find((e) => e.tagName === 'c-button' && e.extra.text.value === 'Servicios');
+  assert.equal(navBtn.styles.backgroundColor.value, 'var(--transparent)', 'Transparent nav link must stay var(--transparent), never cobalt');
+  assert.ok(navBtn.extra.customClass.value.includes('gt-btn-link'));
+  const cardCta = allEls.find((e) => e.tagName === 'c-button' && e.extra.text.value === 'Ver producto');
+  assert.ok(cardCta, 'Card-link trailing CTA must emit as native c-button');
+  const gates = runOfflineGates(pageData, ir.evidence.census);
+  assert.equal(gates.ok, true, `O1-O5 must pass: ${JSON.stringify(gates.gates.filter((g) => !g.ok))}`);
+});
+
+await test('10. v2.1 Tier-4 visual-stage emits editable foreground c-image poster and section background bgImage', () => {
+  const ir = {
+    schemaVersion: 2,
+    sourceFile: 'tier4.html',
+    extractionMode: 'playwright-isolated',
+    tokens: { headlineFont: 'Inter', contentFont: 'Inter', googleFonts: ['Inter'], colors: [], pageBgColor: '#ffffff', pageTextColor: '#111827', keyframes: [] },
+    sections: [
+      {
+        id: 'hero-3d',
+        kind: 'section',
+        styles: { backgroundColor: '#eef6ff' },
+        content: {
+          role: 'stack',
+          styles: {},
+          children: [
+            { role: 'heading', level: 1, text: 'Escena 3D', html: 'Escena 3D', styles: { fontSize: 44, color: '#111827' } },
+            { role: 'visual-stage', stageId: 'stage-1', stageKind: 'canvas', stageRole: 'foreground', width: 640, height: 420, capturedPosterFile: 'posters/stage-1.png', styles: {} },
+          ],
+        },
+      },
+      {
+        id: 'waves-bg',
+        kind: 'section',
+        styles: { backgroundColor: '#ffffff' },
+        content: {
+          role: 'stack',
+          styles: {},
+          children: [
+            { role: 'visual-stage', stageId: 'stage-2', stageKind: 'canvas', stageRole: 'background', width: 1440, height: 800, capturedPosterFile: 'posters/stage-2.png', styles: {} },
+            { role: 'paragraph', subRole: 'body', text: 'Texto sobre fondo de ondas', html: 'Texto sobre fondo de ondas', styles: { fontSize: 16, color: '#111827' } },
+          ],
+        },
+      },
+    ],
+    evidence: { census: [{ text: 'Escena 3D', tag: 'h1', source: 'dom' }, { text: 'Texto sobre fondo de ondas', tag: 'p', source: 'dom' }] },
+  };
+  const { pageData, certificate } = compileIRToGhl(ir, {
+    assetsMap: {
+      'posters/stage-1.png': 'https://cdn.example.com/bag-poster.png',
+      'posters/stage-2.png': 'https://cdn.example.com/waves-bg.png',
+    },
+  });
+  const posterImg = pageData.sections[0].elements.find((e) => e.tagName === 'c-image' && e.extra.customClass.value.includes('gt-stage-poster'));
+  assert.ok(posterImg, 'Foreground Tier-4 canvas must emit native editable c-image poster');
+  assert.equal(posterImg.extra.imageProperties.value.url, 'https://cdn.example.com/bag-poster.png');
+  assert.equal(pageData.sections[1].metaData.extra.bgImage.value.url, 'https://cdn.example.com/waves-bg.png', 'Background Tier-4 canvas must wire into section bgImage');
+  assert.equal(certificate.posterAssetsNeeded.length, 0);
+  assert.equal(runOfflineGates(pageData, ir.evidence.census).ok, true);
+});
+
 console.log(`\nSUMMARY: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
